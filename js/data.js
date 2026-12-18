@@ -118,9 +118,9 @@ window.GRAPH = {
 };
 
 // Shown as icons on the summary page and in the corner of the graph.
-// TODO: real LinkedIn URL; resume.pdf (without the phone number) in the repo root.
+// resume.pdf in the repo root is the public copy, without the phone number.
 window.GRAPH.links = {
-  linkedin: "",
+  linkedin: "https://www.linkedin.com/in/saisujith-kakkireni-791b752b1/",
   github: "https://github.com/skakkireni2005",
   resume: "resume.pdf",
 };

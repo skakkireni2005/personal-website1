@@ -73,7 +73,7 @@ Add a node to `window.GRAPH.nodes` in `js/data.js` with `id`, `parent`, `label`,
 as "See also" in the panel). Entries go three levels down (hub → category → entry). Order in the
 file is the order around the graph (top to bottom on each side). Layout is automatic.
 The summary page lists every child of `experience`, and the projects named in `data-projects` on
-`#landing` in `index.html`. Link URLs live in `window.GRAPH.links` (LinkedIn is still empty).
+`#landing` in `index.html`. Link URLs live in `window.GRAPH.links`.
 
 ## Deploy
 
@@ -91,9 +91,9 @@ version without the phone number.
 - [x] Graph intro: root node unfolds the graph
 - [x] Clean layout: radial graph with no overlaps or crossings; skills in panels
 - [x] Summary landing page with vacuum transition into the graph
-- [ ] LinkedIn URL in `window.GRAPH.links`
 - [ ] Put a photo inside the landing node
 - [ ] Full write-ups per node (projects with diagrams, roles, research)
 - [ ] Personal side content
-- [ ] Public résumé PDF (no phone number) at `resume.pdf`
+- [x] Public résumé PDF (no phone number) at `resume.pdf`; when the résumé changes, replace it
+      with a copy that has the phone number removed
 - [ ] Custom domain `skakkireni.com` (Cloudflare Registrar → `CNAME` file + DNS records)
