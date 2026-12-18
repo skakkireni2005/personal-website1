@@ -4,39 +4,43 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Saisujith Kakkireni</title>
-  <meta name="description" content="Saisujith Kakkireni — Electrical & Computer Engineering at Cornell. Hardware, computer architecture and power systems." />
+  <meta name="description" content="Saisujith Kakkireni, Electrical and Computer Engineering at Cornell. Hardware, computer architecture and power systems." />
   <meta name="theme-color" content="#fafafa" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <canvas id="field" aria-hidden="true"></canvas>
-  <canvas id="graph" aria-label="Interactive graph of Saisujith's work and interests"></canvas>
+  <canvas id="graph" aria-hidden="true"></canvas>
 
   <header class="top">
     <div class="id">
-      <div class="name">Saisujith Kakkireni</div>
-      <div class="sub">ECE · Cornell</div>
+      <h1 class="name">Saisujith Kakkireni</h1>
+      <div class="sub">Electrical and Computer Engineering, Cornell</div>
     </div>
-    <nav class="actions">
+    <nav class="actions" aria-label="View">
       <button id="reset" class="btn" type="button">Reset view</button>
-      <a class="btn" href="resume.pdf" target="_blank" rel="noopener">Résumé</a>
+      <!-- Put back once resume.pdf (without the phone number) is in the repo root:
+      <a class="btn" href="resume.pdf" target="_blank" rel="noopener">Résumé</a> -->
     </nav>
   </header>
 
-  <div class="hint">Drag to move · scroll to zoom · click a node</div>
+  <!-- Every node as a button, for keyboard and screen-reader users. Filled in by main.js. -->
+  <nav id="outline" class="sr-only" aria-label="All nodes"></nav>
+
+  <div class="hint">Drag to move around, scroll to zoom. Click a circle to read more.</div>
 
   <aside id="panel" aria-live="polite">
     <div class="panel-scroll">
-      <button class="close" type="button" aria-label="Close">×</button>
+      <button class="close" type="button" aria-label="Close panel">×</button>
       <div class="panel-body"></div>
     </div>
   </aside>
 
   <noscript>
-    <div class="noscript">This site is an interactive graph and needs JavaScript.</div>
+    <div class="noscript">This site is an interactive map and needs JavaScript.</div>
   </noscript>
 
   <script src="js/data.js"></script>

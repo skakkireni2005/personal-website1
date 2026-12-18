@@ -13,17 +13,28 @@ The whole site is **one explorable graph** (think Obsidian's graph view).
 - The page opens on the root node alone (Saisujith, with a pulsing ring and "Click to explore").
   Clicking it unlocks the graph, which unfolds outward from it. Two big hubs hang off the root:
   **Professional** and **Personal**. Recruiters must instantly know what to click.
-- Professional side: education, experience, research, projects, and skill nodes.
+- It must look like a **graph: circles joined by straight lines**, radiating from the center
+  node, not a left-to-right tree or an outline (owner rejected both).
+- Professional → Experience (General Atomics, SpaceX, Amazon, NVIDIA), Projects (Single-Core CPU
+  vs. Accelerator, Multi-Core System, Optimized Matrix Multiply), Education (Oxford Academy,
+  Cornell B.S. ECE, Cornell M.Eng. ECE). Structure chosen by the owner.
 - Personal side: interests, places, hobbies.
-- **Bridge edges** connect the two halves (e.g. Aviation ↔ SpaceX). They are drawn dashed and
-  are the point of using one graph instead of two.
+- **Skills are not circles on the graph.** They're listed in each entry's panel; opening a skill
+  highlights (and rings) every entry that uses it.
+- **Nothing overlaps and no lines cross** (owner's explicit requirement). So the layout is radial
+  and deterministic, not a force simulation: each branch owns a wedge, rings are spaced so lines
+  stay in their wedge, and `validate()` in main.js checks circles, lines and labels and spreads
+  the graph out until everything fits. Don't add cross links between branches; they would cross.
+- Landscape screens put Professional on the right and Personal on the left; portrait (phones)
+  puts Professional on top. Nodes can be tugged and spring back.
 - Clicking a node opens its content in a side panel (bottom sheet on phones); the URL hash
   (`#spacex`) deep-links to a node and the back button works.
 
 ## Design rules
 
 - **White theme, lightweight black edges.** Background `#fafafa`, hairline black edges at low
-  opacity, solid black nodes, skill nodes are hollow circles. No color accents unless asked.
+  opacity, solid black circles sized by level. No color accents unless asked.
+- Type: IBM Plex Sans (400/500/600), one family. Sentence case; no all-caps labels.
 - **Extremely fluid UI.** Everything eases: camera, hover focus, panel, intro. No jumps. Honor
   `prefers-reduced-motion`.
 - **Background dot field** (WebGL): a dot grid with a lens that magnifies/darkens dots. The lens
@@ -39,17 +50,18 @@ when double-clicked from disk.
 ```
 index.html               page shell
 css/style.css            all styles
-js/data.js               ← CONTENT: nodes + edges. Most edits happen here.
+js/data.js               ← CONTENT: nodes (tree) + skills. Most edits happen here.
 js/field.js              WebGL dot-field background
-js/main.js               force simulation, camera, rendering, interaction, panel
+js/main.js               radial layout + overlap check, camera, rendering, interaction, panel
 .nojekyll                tells GitHub Pages to serve files as-is
 ```
 
 ### Adding content
 
-Add a node to `window.GRAPH.nodes` in `js/data.js` (`id`, `label`, `group`, `kind`, `meta`,
-`body`), then connect it with edges in `window.GRAPH.edges`. Groups: `root`, `professional`,
-`personal`, `skill`. Layout is automatic.
+Add a node to `window.GRAPH.nodes` in `js/data.js` with `id`, `parent`, `label`, and optionally
+`meta`, `when`, `body`, `skills` (ids from `window.GRAPH.skills`) and `also` (related ids, shown
+as "See also" in the panel). Entries go three levels down (hub → category → entry). Order in the
+file is the order around the graph (top to bottom on each side). Layout is automatic.
 
 ## Deploy
 
@@ -65,6 +77,7 @@ version without the phone number.
 
 - [x] v1 skeleton: graph, dot field, panel, deep links, Pages deploy from `main`
 - [x] Landing: name node that unlocks the graph on click
+- [x] Clean layout: radial graph with no overlaps or crossings; skills in panels
 - [ ] Put a photo inside the landing node
 - [ ] Full write-ups per node (projects with diagrams, roles, research)
 - [ ] Personal side content
