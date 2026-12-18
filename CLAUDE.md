@@ -8,10 +8,18 @@ keep it simple, and explain changes in plain terms.
 
 ## Concept
 
-The whole site is **one explorable graph** (think Obsidian's graph view).
+The site opens on a compact **summary page** (inspired by the top of nickchanng.com, more compact):
+name, links (LinkedIn, GitHub, résumé), "ECE @ Cornell University, B.S. & M.Eng.", interests,
+Experience cards and two Project cards. The name "decrypts" (letters flicker through logic symbols
+and settle) on load, on hover and every ~12 s. A handwritten (Caveat) "click here to learn more"
+points at the name. Clicking the name or a card **vacuums** the page into the top-left corner (the
+name becomes the small corner name, everything else shrinks into it) while the graph unfolds behind.
+In graph mode the corner shows the name + link icons; the name or "Summary" goes back. All of this
+is `js/landing.js`; cards are built from `data.js` (`short` is the one-line card description).
 
-- The page opens on the root node alone (Saisujith, with a pulsing ring and "Click to explore").
-  Clicking it unlocks the graph, which unfolds outward from it. Two big hubs hang off the root:
+Behind it, the whole site is **one explorable graph** (think Obsidian's graph view).
+
+- Opening the graph unfolds it outward from the root node. Two big hubs hang off the root:
   **Professional** and **Personal**. Recruiters must instantly know what to click.
 - It must look like a **graph: circles joined by straight lines**, radiating from the center
   node, not a left-to-right tree or an outline (owner rejected both).
@@ -28,7 +36,8 @@ The whole site is **one explorable graph** (think Obsidian's graph view).
 - Landscape screens put Professional on the right and Personal on the left; portrait (phones)
   puts Professional on top. Nodes can be tugged and spring back.
 - Clicking a node opens its content in a side panel (bottom sheet on phones); the URL hash
-  (`#spacex`) deep-links to a node and the back button works.
+  (`#spacex`) deep-links to a node and skips the summary, `#graph` opens the bare graph, no hash is
+  the summary page, and the back button works between all of them.
 
 ## Design rules
 
@@ -53,15 +62,18 @@ css/style.css            all styles
 js/data.js               ← CONTENT: nodes (tree) + skills. Most edits happen here.
 js/field.js              WebGL dot-field background
 js/main.js               radial layout + overlap check, camera, rendering, interaction, panel
+js/landing.js            summary page: cards, name effect, vacuum transition to/from the graph
 .nojekyll                tells GitHub Pages to serve files as-is
 ```
 
 ### Adding content
 
 Add a node to `window.GRAPH.nodes` in `js/data.js` with `id`, `parent`, `label`, and optionally
-`meta`, `when`, `body`, `skills` (ids from `window.GRAPH.skills`) and `also` (related ids, shown
+`meta`, `when`, `short` (one line for summary-page cards), `body`, `skills` (ids from `window.GRAPH.skills`) and `also` (related ids, shown
 as "See also" in the panel). Entries go three levels down (hub → category → entry). Order in the
 file is the order around the graph (top to bottom on each side). Layout is automatic.
+The summary page lists every child of `experience`, and the projects named in `data-projects` on
+`#landing` in `index.html`. Link URLs live in `window.GRAPH.links` (LinkedIn is still empty).
 
 ## Deploy
 
@@ -76,8 +88,10 @@ version without the phone number.
 ## Status / roadmap
 
 - [x] v1 skeleton: graph, dot field, panel, deep links, Pages deploy from `main`
-- [x] Landing: name node that unlocks the graph on click
+- [x] Graph intro: root node unfolds the graph
 - [x] Clean layout: radial graph with no overlaps or crossings; skills in panels
+- [x] Summary landing page with vacuum transition into the graph
+- [ ] LinkedIn URL in `window.GRAPH.links`
 - [ ] Put a photo inside the landing node
 - [ ] Full write-ups per node (projects with diagrams, roles, research)
 - [ ] Personal side content

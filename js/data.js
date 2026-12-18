@@ -12,6 +12,7 @@
  *   skills  ids from the skills list below; listed in the panel, and clicking one highlights
  *           every entry that uses it
  *   also    ids of related nodes, listed in the panel as "See also"
+ *   short   one-line description, used on the summary page (projects)
  *
  * Order in this file is the order around the graph (top to bottom on each side).
  */
@@ -58,10 +59,12 @@ window.GRAPH = {
       body: ["A single-cycle RISC-V processor on a DE0 FPGA, compared against an FSM-controlled accumulation accelerator: 10× speedup and 20× less area."],
       skills: ["sv", "fpga", "arch"] },
     { id: "riscv-mc", parent: "projects", label: "Multi-Core System",
+      short: "Four-core RISC-V system with shared caches and a ring network. Mergesort ran 1.7× faster.",
       meta: "SystemVerilog", when: "Dec 2025",
       body: ["A four-core RISC-V system with private I-caches, banked shared D-caches and a ring network. Multi-threaded mergesort ran 1.7× faster."],
       skills: ["sv", "arch", "memory", "python"] },
     { id: "matmul", parent: "projects", label: "Optimized Matrix Multiply",
+      short: "10× faster 2000×2000 matrix multiply through tiling, register blocking and prefetching.",
       meta: "C, VTune", when: "Feb 2026",
       body: ["10× faster 2000×2000 matrix multiply through loop reordering, tiling, register blocking and prefetching. Pipeline stalls went from 50% to 5.3%."],
       skills: ["c", "memory", "arch"] },
@@ -112,4 +115,12 @@ window.GRAPH = {
     { id: "rf", label: "RF" },
     { id: "avionics", label: "Aircraft Hardware" },
   ],
+};
+
+// Shown as icons on the summary page and in the corner of the graph.
+// TODO: real LinkedIn URL; resume.pdf (without the phone number) in the repo root.
+window.GRAPH.links = {
+  linkedin: "",
+  github: "https://github.com/skakkireni2005",
+  resume: "resume.pdf",
 };

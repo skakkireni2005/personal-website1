@@ -8,22 +8,58 @@
   <meta name="theme-color" content="#fafafa" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Caveat:wght@500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
-<body>
+<body class="landing">
   <canvas id="field" aria-hidden="true"></canvas>
   <canvas id="graph" aria-hidden="true"></canvas>
 
+  <!-- Summary page. Lists are filled from js/data.js by js/landing.js. -->
+  <main id="landing" data-projects="riscv-mc,matmul">
+    <div class="sheet">
+      <header class="hero">
+        <div class="hero-text">
+          <h1 class="hero-title">
+            <button class="hero-name" type="button" data-text="Saisujith Kakkireni">
+              <span class="sr-only">Saisujith Kakkireni. Open the graph to learn more.</span>
+            </button>
+          </h1>
+          <p class="hand" aria-hidden="true" data-suck>
+            <svg class="hand-arrow" viewBox="0 0 64 40" width="54" height="34">
+              <path d="M60 30 C 46 34, 22 30, 9 13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+              <path d="M7 24 L 8 11 L 20 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>click here to learn more</span>
+          </p>
+        </div>
+        <nav class="links" aria-label="Links" data-suck></nav>
+      </header>
+
+      <p class="intro" data-suck>ECE @ Cornell University, B.S. &amp; M.Eng.</p>
+      <p class="intro muted" data-suck>Interested in computer architecture, AI hardware &amp; power systems</p>
+
+      <section aria-labelledby="h-exp">
+        <h2 id="h-exp" data-suck>Experience</h2>
+        <div class="cards four" data-list="experience"></div>
+      </section>
+
+      <section aria-labelledby="h-proj">
+        <h2 id="h-proj" data-suck>Projects</h2>
+        <div class="cards two" data-list="projects"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Graph mode: the summary shrinks into this corner. -->
   <header class="top">
-    <div class="id">
-      <h1 class="name">Saisujith Kakkireni</h1>
-      <div class="sub">Electrical and Computer Engineering, Cornell</div>
+    <div class="mini">
+      <button class="mini-name" type="button" title="Back to the summary">Saisujith Kakkireni</button>
+      <nav class="links small" aria-label="Links"></nav>
     </div>
     <nav class="actions" aria-label="View">
+      <button id="back" class="btn" type="button">Summary</button>
       <button id="reset" class="btn" type="button">Reset view</button>
-      <!-- Put back once resume.pdf (without the phone number) is in the repo root:
-      <a class="btn" href="resume.pdf" target="_blank" rel="noopener">Résumé</a> -->
     </nav>
   </header>
 
@@ -45,6 +81,14 @@
 
   <script src="js/data.js"></script>
   <script src="js/field.js"></script>
+  <script>
+    // A link straight to a node (#spacex) or to the graph (#graph) skips the summary page.
+    if (location.hash.length > 1) {
+      document.body.classList.remove("landing");
+      document.getElementById("landing").hidden = true;
+    }
+  </script>
   <script src="js/main.js"></script>
+  <script src="js/landing.js"></script>
 </body>
 </html>

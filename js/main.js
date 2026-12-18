@@ -225,6 +225,28 @@
     document.body.classList.add("unlocked");
   }
 
+  // The summary page (landing.js) sits on top until someone opens the graph. It calls these.
+  let landing = document.body.classList.contains("landing");
+  outlineEl.inert = landing;
+  window.SiteGraph = {
+    open(id) {
+      if (unlocked && !reduceMotion) {          // unfold again every time the graph opens
+        for (const n of nodes) if (n !== root) n.appear = 0;
+        unlockAt = clock();
+      }
+      landing = false; outlineEl.inert = false;
+      unlock();
+      userMoved = false;
+      select(byId.get(id) || null, true);
+      if (!selected) fitView();
+    },
+    close() {
+      select(null, true);
+      landing = true; outlineEl.inert = true;
+      hovered = null; kbdNode = null;
+    },
+  };
+
   // ------------------------------------------------------------------ camera
   const cam = { x: 0, y: 0, z: 1 };
   const target = { x: 0, y: 0, z: 1 };
@@ -312,6 +334,8 @@
   let downNode = null, dragging = null, grab = null, panning = false, moved = false, downAt = null, pinchStart = null;
   let hovered = null, selected = null, kbdNode = null;
   const lens = { x: 0, y: 0, vx: 0, vy: 0, s: 0 };
+  // over the summary page the canvas gets no pointer events, so follow the cursor here instead
+  window.addEventListener("pointermove", (e) => { if (landing) { pointer.x = e.clientX; pointer.y = e.clientY; pointer.inside = true; } });
 
   function hit(sx, sy) {
     const [wx, wy] = toWorld(sx, sy);
@@ -406,17 +430,19 @@
   }, { passive: false });
 
   // ------------------------------------------------------------------ selection + panel
+  const here = () => location.href.split("#")[0];
   function select(n, fromHash) {
     selected = n;
     if (!n) {
       panel.classList.remove("open");
-      if (!fromHash && location.hash) history.pushState(null, "", location.pathname + location.search);
+      // closing the panel stays in graph mode (#graph), so a reload doesn't drop back to the summary
+      if (!fromHash && location.hash !== "#graph") history.pushState(null, "", here() + "#graph");
       if (!userMoved) fitView();
       return;
     }
     renderPanel(n);
     panel.classList.add("open");
-    if (!fromHash && location.hash !== "#" + n.id) history.pushState(null, "", "#" + n.id);
+    if (!fromHash && location.hash !== "#" + n.id) history.pushState(null, "", here() + "#" + n.id);
     if (!userMoved) refit(); else ensureVisible(n);
   }
 
@@ -505,8 +531,9 @@
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") select(null); });
 
   function fromHash() {
-    const n = byId.get(decodeURIComponent(location.hash.slice(1)));
-    if (n && !unlocked) unlock();
+    const id = decodeURIComponent(location.hash.slice(1));
+    const n = byId.get(id);
+    if (n || id === "graph") { landing = false; outlineEl.inert = false; if (!unlocked) unlock(); }
     select(n || null, true);
   }
   window.addEventListener("popstate", fromHash);
@@ -610,7 +637,7 @@
 
     // lens: follows the cursor, pulled into the nearest node
     let lx = pointer.x, ly = pointer.y, ls = pointer.inside ? 0.45 : 0;
-    if (pointer.inside) {
+    if (pointer.inside && !landing) {
       let best = null, bestD = 160;
       for (const n of nodes) {
         if (n.appear < 0.5) continue;
