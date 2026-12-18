@@ -187,6 +187,8 @@ body:not(.unlocked) #reset { opacity: 0; pointer-events: none; transition-delay:
 }
 .card:hover { border-color: var(--line-strong); transform: translateY(-1px); }
 .card-title { font-size: 15px; font-weight: 600; letter-spacing: -0.005em; }
+.card-title .ext { width: 13px; height: 13px; vertical-align: -1px; color: var(--muted); transition: transform 0.2s var(--ease); }
+.card.external:hover .ext { transform: translate(1px, -1px); color: var(--ink); }
 .card-sub { font-size: 14px; line-height: 1.45; color: var(--ink-2); }
 .card-foot { font-size: 13px; color: var(--muted); margin-top: auto; padding-top: 6px; }
 

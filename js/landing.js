@@ -52,12 +52,20 @@
   // ------------------------------------------------------------------ cards
   function card(n, sub, foot) {
     const a = el("a", "card");
-    a.href = "#" + n.id;
     a.dataset.suck = "";
-    a.append(el("span", "card-title", n.label));
+    const title = el("span", "card-title", n.label);
+    a.append(title);
     if (sub) a.append(el("span", "card-sub", sub));
     if (foot) a.append(el("span", "card-foot", foot));
-    a.addEventListener("click", (e) => { e.preventDefault(); explore(n.id); });
+    if (n.url) {                                   // a card with a url opens that page instead of the graph
+      a.href = n.url; a.target = "_blank"; a.rel = "noopener";
+      a.classList.add("external");
+      title.insertAdjacentHTML("beforeend", ' <svg class="ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>');
+      a.setAttribute("aria-label", n.label + " (opens in a new tab)");
+    } else {
+      a.href = "#" + n.id;
+      a.addEventListener("click", (e) => { e.preventDefault(); explore(n.id); });
+    }
     return a;
   }
   const expList = landing.querySelector('[data-list="experience"]');

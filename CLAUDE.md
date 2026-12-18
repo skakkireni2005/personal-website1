@@ -69,7 +69,8 @@ js/landing.js            summary page: cards, name effect, vacuum transition to/
 ### Adding content
 
 Add a node to `window.GRAPH.nodes` in `js/data.js` with `id`, `parent`, `label`, and optionally
-`meta`, `when`, `short` (one line for summary-page cards), `body`, `skills` (ids from `window.GRAPH.skills`) and `also` (related ids, shown
+`meta`, `when`, `short` (one line for summary-page cards), `url` (summary card opens this page in a new tab
+instead of the graph), `body`, `skills` (ids from `window.GRAPH.skills`) and `also` (related ids, shown
 as "See also" in the panel). Entries go three levels down (hub → category → entry). Order in the
 file is the order around the graph (top to bottom on each side). Layout is automatic.
 The summary page lists every child of `experience`, and the projects named in `data-projects` on
