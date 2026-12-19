@@ -46,6 +46,7 @@ window.GRAPH = {
       skills: ["python"] },
     { id: "nvidia", parent: "experience", label: "NVIDIA",
       meta: "AI GPU Power Architecture Intern", when: "Incoming, summer 2027",
+      url: "https://www.nvidia.com/en-us/data-center/technologies/rubin/",
       body: ["Write-up coming soon."],
       skills: ["ai-hw", "power", "arch"] },
 
