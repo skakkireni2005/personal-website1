@@ -267,14 +267,31 @@
     }
     // 3. onto a ball: same direction as in the flat drawing, and the further out a circle is there,
     // the further round the ball it sits (you at the front, entries just past the side)
-    const PSI = [0, 38, 80, 122].map((d) => (d * Math.PI) / 180);
+    const PSI = [0, 34, 66, 98].map((d) => (d * Math.PI) / 180);
     const U = nodes.map((n) => {
       const psi = PSI[Math.min(n.depth, PSI.length - 1)];
       return [Math.cos(n.ang) * Math.sin(psi), Math.sin(n.ang) * Math.sin(psi), Math.cos(psi)];
     });
     const ext = Math.max(...nodes.map((n) => Math.hypot(n.x, n.y)));
-    const R = ext * 0.62;
-    nodes.forEach((n, i) => { n.u3 = U[i]; n.p3 = U[i].map((x) => x * R); });
+    // the surface: a sphere pulled out into one arm per category (toward its entries), flattened
+    // front to back, with a slow ripple so it reads as organic. Pulling and rippling a sphere
+    // never tears it, so lines that don't cross on the sphere don't cross on this either.
+    const FLAT = 0.62;
+    const arms = nodes.filter((n) => n.level === "category").map((c) => {
+      const kids = c.children.map((k) => U[id.get(k)]);
+      const axis = norm3([0, 1, 2].map((j) => kids.reduce((a, u) => a + u[j], 0)));
+      const spread = Math.max(0.12, ...kids.map((u) => Math.acos(Math.max(-1, Math.min(1, dot3(u, axis))))));
+      return { axis, w: spread * 0.9 + 0.16 };
+    });
+    const shape = (u) => {
+      let k = 0.78;
+      for (const a of arms) { const al = Math.acos(Math.max(-1, Math.min(1, dot3(u, a.axis)))); k += 1.25 * Math.exp(-((al / a.w) ** 2)); }
+      k *= 1 + 0.07 * Math.sin(3.1 * u[0] + 1.3) * Math.sin(2.7 * u[1] + 0.4) + 0.05 * Math.sin(4.3 * u[2] + 2.1 * u[0]);
+      return k;
+    };
+    const R = ext * 0.42;
+    const surf = (u) => { const k = shape(u) * R; return [u[0] * k, u[1] * k, u[2] * k * FLAT]; };
+    nodes.forEach((n, i) => { n.u3 = U[i]; n.p3 = surf(U[i]); });
     // keep only added lines that cross nothing on the ball
     const lines = all.slice(0, edges.length);
     for (const [a, b] of all.slice(edges.length).concat(back)) {
@@ -299,9 +316,10 @@
     for (let s0 = 0; s0 < darts.length; s0++) { if (seen[s0]) continue; F++; let d = s0; do { seen[d] = true; d = next[d ^ 1]; } while (d !== s0); }
 
     const samples = new Map();
-    for (const [p, ch] of edges) { const list = arc(p.u3, ch.u3, 14).map((u) => ({ u, p: u.map((x) => x * R) })); samples.set(ch, list); }
-    const extra = lines.slice(edges.length).map(([a, b]) => ({ a: nodes[a], b: nodes[b], list: arc(U[a], U[b], 18).map((u) => ({ u, p: u.map((x) => x * R) })) }));
-    model = { tip: R, flat: 1, samples, extra, V: N, E: lines.length, F };
+    for (const [p, ch] of edges) { const list = arc(p.u3, ch.u3, 18).map((u) => ({ u, p: surf(u) })); samples.set(ch, list); }
+    const extra = lines.slice(edges.length).map(([a, b]) => ({ a: nodes[a], b: nodes[b], list: arc(U[a], U[b], 28).map((u) => ({ u, p: surf(u) })) }));
+    const tip = Math.max(...[...samples.values()].flat().concat(extra.flatMap((L) => L.list)).map((q) => Math.hypot(q.p[0], q.p[1], q.p[2])));
+    model = { tip, flat: FLAT, samples, extra, V: N, E: lines.length, F };
   }
 
   function rot3(v) {
@@ -317,9 +335,14 @@
   // (the skin is flattened front to back, so its outward normal tilts toward the viewer more than u does)
   const normal = (u) => norm3([u[0], u[1], u[2] / model.flat]);
   const facing = (u) => { const z = rot3(normal(u))[2]; const k = Math.max(0, Math.min(1, (z + 0.25) / 0.45)); return k * k * (3 - 2 * k); };
-  function faceAim(n) {                           // the turn that brings a circle round to the front
-    const [x, y, z] = n.u3;
-    return { yaw: rot.yaw + wrapPi(Math.atan2(-x, z) - rot.yaw), pitch: Math.max(-1.35, Math.min(1.35, Math.atan2(y, Math.hypot(x, z)))) };
+  // turn toward a circle, but only partway from the nearer broad face (front or back), so the shape
+  // stays readable instead of going edge-on
+  function faceAim(n) {
+    const [x, y, z] = normal(n.u3);
+    const face = z >= 0 ? 0 : Math.PI;
+    const full = Math.atan2(-x, z), pitch = Math.atan2(y, Math.hypot(x, z));
+    const yaw = face + 0.45 * wrapPi(full - face);
+    return { yaw: rot.yaw + wrapPi(yaw - rot.yaw), pitch: Math.max(-0.6, Math.min(0.6, 0.45 * pitch)) };
   }
 
   const hintEl = document.querySelector(".hint");
@@ -332,11 +355,11 @@
     document.body.classList.toggle("mode3", on);
     document.querySelectorAll("[data-dim]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.dim === "3d") === on)));
     if (hintEl) hintEl.textContent = on
-      ? `Drag to turn it. Filled in and closed up, your graph is a sphere: ${model.V} vertices − ${model.E} edges + ${model.F} faces = ${model.V - model.E + model.F}.`
+      ? `Drag to turn it. Filled in and closed up, your graph wraps a closed surface: ${model.V} vertices − ${model.E} edges + ${model.F} faces = ${model.V - model.E + model.F}.`
       : hint2D;
     rotAim = on ? (selected && !selected.isSkill ? faceAim(selected) : null)
                 : { yaw: Math.round(rot.yaw / (2 * Math.PI)) * 2 * Math.PI, pitch: 0 };
-    if (on && !selected) { rot.yaw = 0; rot.pitch = 0; rotAim = { yaw: -0.3, pitch: 0.22 }; }   // turn a little so it reads as a ball
+    if (on && !selected) { rot.yaw = 0; rot.pitch = 0; rotAim = { yaw: -0.38, pitch: 0.28 }; }   // turn a little so it reads as a ball
     userMoved = false;
     fitView();
   }
@@ -420,7 +443,7 @@
     }
     const full = { l: phone() ? 12 : 48, r: W - (phone() ? 12 : 48), t: phone() ? 70 : 84, b: H - (phone() ? 16 : 56) };
     if (mode3 && model) {
-      const m = model.tip * 1.3, b = { x0: -m, x1: m, y0: -m, y1: m };
+      const m = model.tip * 1.08, b = { x0: -m, x1: m, y0: -m, y1: m };
       let f = frame_(b, freeArea(), 1.3);
       if (selected && f.z < 0.6) f = frame_(b, full, 1.3);
       Object.assign(target, f);
