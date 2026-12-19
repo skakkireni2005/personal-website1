@@ -245,9 +245,10 @@
       const k = x < y ? x + "," + y : y + "," + x;
       if (!e.has(k)) { e.add(k); edgesOut.push([x, y]); }
     }
-    return { v, e: edgesOut };
+    return { v, e: edgesOut, f: f.length };
   }
 
+  const MESH_LEVEL = 3;
   function build3D() {
     const cats = nodes.filter((n) => n.level === "category");
     const ext = Math.max(...nodes.map((n) => Math.hypot(n.x, n.y)));
@@ -277,19 +278,49 @@
         n.u3 = norm3([0, 1, 2].map((j) => Math.cos(beta) * d[j] + Math.sin(beta) * (Math.cos(phi) * e1[j] + Math.sin(phi) * e2[j])));
       });
     }
-    for (const n of nodes) n.p3 = surf(n.u3);
-    // lines follow the surface: a great arc between the two directions, lifted onto the skin
-    const samples = new Map();
-    for (const [p, c] of edges) {
-      const list = [];
-      for (let i = 0; i <= 16; i++) {
-        const t = i / 16, u = norm3([0, 1, 2].map((j) => p.u3[j] * (1 - t) + c.u3[j] * t));
-        list.push({ u, p: surf(u) });
-      }
-      samples.set(c, list);
+    // The surface is itself a graph: a triangulated sphere (its vertices are the small dots).
+    // Each circle becomes one of its vertices, and each line a path along its edges, so your
+    // graph is part of the triangulation, the way the figure's graph is the surface.
+    const sph = icosphere(MESH_LEVEL), mv = sph.v, me = sph.e;
+    const mp = mv.map(surf);
+    const adj = mv.map(() => []);
+    for (const [a, b] of me) {
+      const w = Math.hypot(mp[a][0] - mp[b][0], mp[a][1] - mp[b][1], mp[a][2] - mp[b][2]);
+      adj[a].push([b, w]); adj[b].push([a, w]);
     }
-    const sph = icosphere(4);
-    model = { tip: R * (1 + A), flat: FLAT, samples, mv: sph.v, mp: sph.v.map(surf), me: sph.e };
+    const taken = new Set();
+    for (const n of nodes.slice().sort((p, q) => p.depth - q.depth)) {
+      let best = -1, bd = -2;
+      mv.forEach((u, i) => { if (!taken.has(i)) { const d = dot3(u, n.u3); if (d > bd) { bd = d; best = i; } } });
+      taken.add(best); n.vid = best; n.u3 = mv[best]; n.p3 = mp[best];
+    }
+    const nodeV = new Set(nodes.map((n) => n.vid)), used = new Set();
+    function path(from, to, blocked) {           // Dijkstra over the mesh, avoiding blocked vertices
+      const dist = new Float64Array(mv.length).fill(Infinity), prev = new Int32Array(mv.length).fill(-1), done = new Uint8Array(mv.length);
+      dist[from] = 0;
+      for (;;) {
+        let v = -1, bd2 = Infinity;
+        for (let i = 0; i < mv.length; i++) if (!done[i] && dist[i] < bd2) { bd2 = dist[i]; v = i; }
+        if (v < 0) return null;
+        if (v === to) break;
+        done[v] = 1;
+        for (const [w, len] of adj[v]) {
+          if (done[w] || (w !== to && blocked(w))) continue;
+          if (dist[v] + len < dist[w]) { dist[w] = dist[v] + len; prev[w] = v; }
+        }
+      }
+      const out = [];
+      for (let v = to; v >= 0; v = prev[v]) out.unshift(v);
+      return out;
+    }
+    const samples = new Map();
+    for (const [p, c] of edges.slice().sort((x, y) => x[1].depth - y[1].depth)) {
+      // paths may not touch other circles or earlier paths, so lines still never cross or merge
+      const route = path(p.vid, c.vid, (w) => nodeV.has(w) || used.has(w)) || path(p.vid, c.vid, (w) => nodeV.has(w)) || [p.vid, c.vid];
+      route.slice(1, -1).forEach((v) => used.add(v));
+      samples.set(c, route.map((v) => ({ u: mv[v], p: mp[v] })));
+    }
+    model = { tip: R * (1 + A), flat: FLAT, samples, mv, mp, me, nodeV, V: mv.length, E: me.length, F: sph.f };
   }
 
   function rot3(v) {
@@ -319,7 +350,7 @@
     document.body.classList.toggle("mode3", on);
     document.querySelectorAll("[data-dim]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.dim === "3d") === on)));
     if (hintEl) hintEl.textContent = on
-      ? "Drag to turn it. The same graph on a closed surface, a sphere with five arms: still no crossings, Euler characteristic 2."
+      ? `Drag to turn it. Your graph is part of a triangulated sphere: ${model.V} vertices − ${model.E} edges + ${model.F} faces = ${model.V - model.E + model.F}.`
       : hint2D;
     rotAim = on ? (selected && !selected.isSkill ? faceAim(selected) : null)
                 : { yaw: Math.round(rot.yaw / (2 * Math.PI)) * 2 * Math.PI, pitch: 0 };
@@ -844,8 +875,19 @@
       }
       ctx.lineWidth = hair * 0.8;
       paths.forEach((path, k) => {
-        ctx.strokeStyle = `rgba(0,0,0,${(0.014 + 0.085 * (k / (B - 1)) ** 2) * t3})`;
+        ctx.strokeStyle = `rgba(0,0,0,${(0.02 + 0.16 * (k / (B - 1)) ** 2) * t3})`;
         ctx.stroke(path);
+      });
+      // the mesh's own vertices: small dots, so the whole surface reads as one graph
+      const dots = Array.from({ length: B }, () => new Path2D()), dr = 1.7 * hair;
+      pts.forEach((q, i) => {
+        if (model.nodeV.has(i)) return;
+        const k = Math.max(0, Math.min(B - 1, Math.floor(((fz[i] + 1) / 2) * B)));
+        dots[k].moveTo(q[0] + dr * q[3], q[1]); dots[k].arc(q[0], q[1], dr * q[3], 0, Math.PI * 2);
+      });
+      dots.forEach((path, k) => {
+        ctx.fillStyle = `rgba(0,0,0,${(0.05 + 0.5 * (k / (B - 1)) ** 2) * t3})`;
+        ctx.fill(path);
       });
     }
 
@@ -935,6 +977,11 @@
       ctx.textAlign = r.align;
       ctx.fillStyle = `rgba(0,0,0,${Math.min(1, s.ink + n.hover * 0.3) * n.focus * n.appear * la})`;
       const x = r.align === "left" ? r.x0 : r.align === "right" ? r.x1 : (r.x0 + r.x1) / 2;
+      if (t3 > 0.01) {                             // in 3D, a soft outline so labels read over the mesh
+        ctx.lineJoin = "round"; ctx.lineWidth = 4 / cam.z;
+        ctx.strokeStyle = `rgba(250,250,250,${0.92 * t3 * n.focus * n.appear * la})`;
+        ctx.strokeText(n.label, x, (r.y0 + r.y1) / 2 + 0.5);
+      }
       ctx.fillText(n.label, x, (r.y0 + r.y1) / 2 + 0.5);
     }
 
