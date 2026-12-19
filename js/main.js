@@ -213,114 +213,95 @@
     buildOutline();
   }
 
-  // ------------------------------------------------------------------ 3D: the starfish
-  // The flat drawing lives in the plane, and the plane is a sphere missing one point. So the same
-  // graph can sit on a closed surface: here a sphere pulled out into one arm per category, like a
-  // starfish. Still no crossings, Euler characteristic still 2. Lines follow the surface.
+  // ------------------------------------------------------------------ 3D: the closed graph
+  // The flat drawing lives in the plane, and the plane is a sphere missing one point. In 3D the
+  // graph is filled in until every region is a triangle (only lines that cross nothing are added)
+  // and wrapped onto a ball: you at the front, the outermost entries in a ring behind, joined
+  // across the back. Every entry then connects to its neighbours all the way round, and the
+  // result is a triangulated sphere: V - E + F = 2.
   let mode3 = false, t3 = 0, model = null;
   const rot = { yaw: 0, pitch: 0, vy: 0, vp: 0 };
   let rotAim = null, rotating = false;
   const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
-  const dirAt = (psi, a) => [Math.cos(a) * Math.sin(psi), Math.sin(a) * Math.sin(psi), Math.cos(psi)];
   const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-
-  function icosphere(level) {
-    const t = (1 + Math.sqrt(5)) / 2;
-    let v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(norm3);
-    let f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-      [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
-    for (let l = 0; l < level; l++) {
-      const cache = new Map(), nf = [];
-      const mid = (a, b) => {
-        const k = a < b ? a + "," + b : b + "," + a;
-        if (!cache.has(k)) { cache.set(k, v.length); v.push(norm3([(v[a][0] + v[b][0]) / 2, (v[a][1] + v[b][1]) / 2, (v[a][2] + v[b][2]) / 2])); }
-        return cache.get(k);
-      };
-      for (const [a, b, c] of f) { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); nf.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]); }
-      f = nf;
+  const arc = (A, B, steps) => Array.from({ length: steps + 1 }, (_, i) => norm3([0, 1, 2].map((j) => A[j] * (1 - i / steps) + B[j] * (i / steps))));
+  function arcsCross(A, B, C, D) {                // do two great-circle arcs cross (not at an end)?
+    const n1 = cross3(A, B), n2 = cross3(C, D), p0 = norm3(cross3(n1, n2));
+    for (const p of [p0, p0.map((x) => -x)]) {
+      const on = (X, Y, n) => dot3(cross3(X, p), n) > 1e-9 && dot3(cross3(p, Y), n) > 1e-9;
+      if (on(A, B, n1) && on(C, D, n2)) return true;
     }
-    const e = new Set(), edgesOut = [];
-    for (const [a, b, c] of f) for (const [x, y] of [[a, b], [b, c], [c, a]]) {
-      const k = x < y ? x + "," + y : y + "," + x;
-      if (!e.has(k)) { e.add(k); edgesOut.push([x, y]); }
-    }
-    return { v, e: edgesOut, f: f.length };
+    return false;
   }
 
-  const MESH_LEVEL = 3;
   function build3D() {
-    const cats = nodes.filter((n) => n.level === "category");
+    const P = nodes.map((n) => [n.x, n.y]), N = P.length;
+    const id = new Map(nodes.map((n, i) => [n, i]));
+    const key = (a, b) => (a < b ? a + "," + b : b + "," + a);
+    const all = edges.map(([p, c]) => [id.get(p), id.get(c)]), has = new Set(all.map(([a, b]) => key(a, b)));
+    const seg = (a, b) => [P[a][0], P[a][1], P[b][0], P[b][1]];
+    // 1. fill in the flat drawing: shortest lines first, only if they cross nothing and touch no circle
+    const pairs = [];
+    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (!has.has(key(i, j))) pairs.push([i, j, Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1])]);
+    pairs.sort((x, y) => x[2] - y[2]);
+    for (const [i, j] of pairs) {
+      const sg = seg(i, j);
+      let ok = true;
+      for (let k = 0; k < N && ok; k++) if (k !== i && k !== j && distPointSeg(P[k][0], P[k][1], sg[0], sg[1], sg[2], sg[3]) < st(nodes[k]).r + 4) ok = false;
+      for (const [c, d] of all) { if (!ok) break; if (c !== i && c !== j && d !== i && d !== j && segsCross(sg, seg(c, d))) ok = false; }
+      if (ok) { all.push([i, j]); has.add(key(i, j)); }
+    }
+    // 2. the outermost entries (the convex hull) form a ring; join it across the back, zigzag
+    const order = P.map((_, i) => i).sort((a, b) => P[a][0] - P[b][0] || P[a][1] - P[b][1]);
+    const turn = (o, a, b) => (P[a][0] - P[o][0]) * (P[b][1] - P[o][1]) - (P[a][1] - P[o][1]) * (P[b][0] - P[o][0]);
+    const lo = [], hi = [];
+    for (const i of order) { while (lo.length > 1 && turn(lo[lo.length - 2], lo[lo.length - 1], i) <= 0) lo.pop(); lo.push(i); }
+    for (const i of order.slice().reverse()) { while (hi.length > 1 && turn(hi[hi.length - 2], hi[hi.length - 1], i) <= 0) hi.pop(); hi.push(i); }
+    const hull = lo.slice(0, -1).concat(hi.slice(0, -1)), h = hull.length;
+    const back = [];
+    for (let a = 1, b = h - 1, t = 0; b - a >= 2; t ^= 1) {
+      if (!has.has(key(hull[a], hull[b]))) { back.push([hull[a], hull[b]]); has.add(key(hull[a], hull[b])); }
+      if (t) a++; else b--;
+    }
+    // 3. onto a ball: same direction as in the flat drawing, and the further out a circle is there,
+    // the further round the ball it sits (you at the front, entries just past the side)
+    const PSI = [0, 38, 80, 122].map((d) => (d * Math.PI) / 180);
+    const U = nodes.map((n) => {
+      const psi = PSI[Math.min(n.depth, PSI.length - 1)];
+      return [Math.cos(n.ang) * Math.sin(psi), Math.sin(n.ang) * Math.sin(psi), Math.cos(psi)];
+    });
     const ext = Math.max(...nodes.map((n) => Math.hypot(n.x, n.y)));
-    const A = 2.1, w = 0.3, R = (ext / (1 + A)) * 1.05, FLAT = 0.55;
-    const arms = cats.map((c) => [Math.cos(c.ang), Math.sin(c.ang), 0]);
-    const surf = (u) => {
-      let k = 1;
-      for (const d of arms) { const al = Math.acos(Math.max(-1, Math.min(1, dot3(u, d)))); k += A * Math.exp(-((al / w) ** 2)); }
-      return [u[0] * k * R, u[1] * k * R, u[2] * k * R * FLAT];
-    };
-    // where each circle sits: you at the front, hubs around you, categories at the base of their
-    // arm, entries in a ring around the arm's tip (with four, the ring wraps round to the back)
-    for (const n of nodes) {
-      if (n === root) n.u3 = [0, 0, 1];
-      else if (n.depth === 1) n.u3 = dirAt(0.55, n.ang);
-      else if (n.level === "category") n.u3 = dirAt(1.22, n.ang);
-      else n.u3 = dirAt(1.25, n.ang);
+    const R = ext * 0.62;
+    nodes.forEach((n, i) => { n.u3 = U[i]; n.p3 = U[i].map((x) => x * R); });
+    // keep only added lines that cross nothing on the ball
+    const lines = all.slice(0, edges.length);
+    for (const [a, b] of all.slice(edges.length).concat(back)) {
+      if (lines.some(([c2, d]) => c2 !== a && c2 !== b && d !== a && d !== b && arcsCross(U[a], U[b], U[c2], U[d]))) continue;
+      lines.push([a, b]);
     }
-    for (const c of cats) {
-      const gap = Math.min(...cats.filter((o) => o !== c).map((o) => Math.abs(wrapPi(o.ang - c.ang))));
-      const beta = Math.min(0.2, 0.3 * gap);
-      const kids = c.children.slice().sort((p, q) => wrapPi(p.ang - c.ang) - wrapPi(q.ang - c.ang));
-      const k = kids.length, half = k > 1 ? (Math.min(130, 45 * (k - 1)) * Math.PI) / 180 : 0;
-      const d = [Math.cos(c.ang), Math.sin(c.ang), 0], e1 = [0, 0, 1], e2 = [-Math.sin(c.ang), Math.cos(c.ang), 0];
-      kids.forEach((n, i) => {
-        const phi = k > 1 ? -half + (2 * half * i) / (k - 1) : 0;
-        n.u3 = norm3([0, 1, 2].map((j) => Math.cos(beta) * d[j] + Math.sin(beta) * (Math.cos(phi) * e1[j] + Math.sin(phi) * e2[j])));
-      });
-    }
-    // The surface is itself a graph: a triangulated sphere (its vertices are the small dots).
-    // Each circle becomes one of its vertices, and each line a path along its edges, so your
-    // graph is part of the triangulation, the way the figure's graph is the surface.
-    const sph = icosphere(MESH_LEVEL), mv = sph.v, me = sph.e;
-    const mp = mv.map(surf);
-    const adj = mv.map(() => []);
-    for (const [a, b] of me) {
-      const w = Math.hypot(mp[a][0] - mp[b][0], mp[a][1] - mp[b][1], mp[a][2] - mp[b][2]);
-      adj[a].push([b, w]); adj[b].push([a, w]);
-    }
-    const taken = new Set();
-    for (const n of nodes.slice().sort((p, q) => p.depth - q.depth)) {
-      let best = -1, bd = -2;
-      mv.forEach((u, i) => { if (!taken.has(i)) { const d = dot3(u, n.u3); if (d > bd) { bd = d; best = i; } } });
-      taken.add(best); n.vid = best; n.u3 = mv[best]; n.p3 = mp[best];
-    }
-    const nodeV = new Set(nodes.map((n) => n.vid)), used = new Set();
-    function path(from, to, blocked) {           // Dijkstra over the mesh, avoiding blocked vertices
-      const dist = new Float64Array(mv.length).fill(Infinity), prev = new Int32Array(mv.length).fill(-1), done = new Uint8Array(mv.length);
-      dist[from] = 0;
-      for (;;) {
-        let v = -1, bd2 = Infinity;
-        for (let i = 0; i < mv.length; i++) if (!done[i] && dist[i] < bd2) { bd2 = dist[i]; v = i; }
-        if (v < 0) return null;
-        if (v === to) break;
-        done[v] = 1;
-        for (const [w, len] of adj[v]) {
-          if (done[w] || (w !== to && blocked(w))) continue;
-          if (dist[v] + len < dist[w]) { dist[w] = dist[v] + len; prev[w] = v; }
-        }
-      }
-      const out = [];
-      for (let v = to; v >= 0; v = prev[v]) out.unshift(v);
-      return out;
-    }
+    // faces, traced from the order of lines around each circle on the ball
+    const darts = [];
+    lines.forEach(([a, b]) => { darts.push([a, b], [b, a]); });
+    const around = new Map();
+    darts.forEach(([a, b], k) => {
+      const A = U[a], t = U[b].map((x, j) => x - dot3(A, U[b]) * A[j]);
+      const e1 = norm3(cross3(A, Math.abs(A[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0])), e2 = cross3(A, e1);
+      darts[k].ang = Math.atan2(dot3(t, e2), dot3(t, e1));
+      if (!around.has(a)) around.set(a, []);
+      around.get(a).push(k);
+    });
+    const next = new Array(darts.length);
+    for (const list of around.values()) { list.sort((x, y) => darts[x].ang - darts[y].ang); list.forEach((d, k) => (next[d] = list[(k + 1) % list.length])); }
+    const seen = new Array(darts.length).fill(false);
+    let F = 0;
+    for (let s0 = 0; s0 < darts.length; s0++) { if (seen[s0]) continue; F++; let d = s0; do { seen[d] = true; d = next[d ^ 1]; } while (d !== s0); }
+
     const samples = new Map();
-    for (const [p, c] of edges.slice().sort((x, y) => x[1].depth - y[1].depth)) {
-      // paths may not touch other circles or earlier paths, so lines still never cross or merge
-      const route = path(p.vid, c.vid, (w) => nodeV.has(w) || used.has(w)) || path(p.vid, c.vid, (w) => nodeV.has(w)) || [p.vid, c.vid];
-      route.slice(1, -1).forEach((v) => used.add(v));
-      samples.set(c, route.map((v) => ({ u: mv[v], p: mp[v] })));
-    }
-    model = { tip: R * (1 + A), flat: FLAT, samples, mv, mp, me, nodeV, V: mv.length, E: me.length, F: sph.f };
+    for (const [p, ch] of edges) { const list = arc(p.u3, ch.u3, 14).map((u) => ({ u, p: u.map((x) => x * R) })); samples.set(ch, list); }
+    const extra = lines.slice(edges.length).map(([a, b]) => ({ a: nodes[a], b: nodes[b], list: arc(U[a], U[b], 18).map((u) => ({ u, p: u.map((x) => x * R) })) }));
+    model = { tip: R, flat: 1, samples, extra, V: N, E: lines.length, F };
   }
 
   function rot3(v) {
@@ -336,9 +317,9 @@
   // (the skin is flattened front to back, so its outward normal tilts toward the viewer more than u does)
   const normal = (u) => norm3([u[0], u[1], u[2] / model.flat]);
   const facing = (u) => { const z = rot3(normal(u))[2]; const k = Math.max(0, Math.min(1, (z + 0.25) / 0.45)); return k * k * (3 - 2 * k); };
-  function faceAim(n) {                           // turn to whichever face (front or back) the circle is on
-    const side = normal(n.u3)[2] >= -0.05 ? 0 : Math.PI;
-    return { yaw: rot.yaw + wrapPi(side - rot.yaw), pitch: 0 };
+  function faceAim(n) {                           // the turn that brings a circle round to the front
+    const [x, y, z] = n.u3;
+    return { yaw: rot.yaw + wrapPi(Math.atan2(-x, z) - rot.yaw), pitch: Math.max(-1.35, Math.min(1.35, Math.atan2(y, Math.hypot(x, z)))) };
   }
 
   const hintEl = document.querySelector(".hint");
@@ -347,14 +328,15 @@
     if (on === mode3) return;
     mode3 = on;
     if (on && !model) build3D();
+    focusKey = undefined;                         // the closing lines change what's related
     document.body.classList.toggle("mode3", on);
     document.querySelectorAll("[data-dim]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.dim === "3d") === on)));
     if (hintEl) hintEl.textContent = on
-      ? `Drag to turn it. Your graph is part of a triangulated sphere: ${model.V} vertices − ${model.E} edges + ${model.F} faces = ${model.V - model.E + model.F}.`
+      ? `Drag to turn it. Filled in and closed up, your graph is a sphere: ${model.V} vertices − ${model.E} edges + ${model.F} faces = ${model.V - model.E + model.F}.`
       : hint2D;
     rotAim = on ? (selected && !selected.isSkill ? faceAim(selected) : null)
                 : { yaw: Math.round(rot.yaw / (2 * Math.PI)) * 2 * Math.PI, pitch: 0 };
-    if (on && !selected) { rot.yaw = 0; rot.pitch = 0; }
+    if (on && !selected) { rot.yaw = 0; rot.pitch = 0; rotAim = { yaw: -0.3, pitch: 0.22 }; }   // turn a little so it reads as a ball
     userMoved = false;
     fitView();
   }
@@ -438,7 +420,7 @@
     }
     const full = { l: phone() ? 12 : 48, r: W - (phone() ? 12 : 48), t: phone() ? 70 : 84, b: H - (phone() ? 16 : 56) };
     if (mode3 && model) {
-      const m = model.tip * 1.08, b = { x0: -m, x1: m, y0: -m, y1: m };
+      const m = model.tip * 1.3, b = { x0: -m, x1: m, y0: -m, y1: m };
       let f = frame_(b, freeArea(), 1.3);
       if (selected && f.z < 0.6) f = frame_(b, full, 1.3);
       Object.assign(target, f);
@@ -729,6 +711,7 @@
     const up = (n) => { for (let p = n; p; p = p.parentNode) s.add(p); };
     if (f.isSkill) { f.usedBy.forEach(up); return s; }
     up(f);
+    if (mode3 && model) for (const L of model.extra) { if (L.a === f) s.add(L.b); if (L.b === f) s.add(L.a); }
     (function down(n) { n.children.forEach((c) => { s.add(c); down(c); }); })(f);
     return s;
   }
@@ -818,7 +801,7 @@
       if (model && t3 > 0.001) {
         const [X, Y, Z, s] = proj(n.p3);
         n.dx += (X - n.dx) * t3; n.dy += (Y - n.dy) * t3;
-        n.vis = 1 + (facing(n.u3) - 1) * t3; n.scale = 1 + (s - 1) * t3; n.zd = Z;
+        n.vis = 1 + (facing(n.u3) - 1) * t3; n.scale = 1 + (s - 1) * 0.5 * t3; n.zd = Z;
       } else { n.vis = 1; n.scale = 1; n.zd = 0; }
     }
 
@@ -864,35 +847,29 @@
     ctx.lineCap = "round";
     const rad = (n) => (n === root ? rootR : st(n).r) * (0.35 + 0.65 * n.appear) * (1 + n.hover * 0.25);
 
-    // the starfish's skin: a faint triangle mesh, brighter where it faces you
+    // in 3D: the lines that close the graph up, lighter than your own lines
+    const segs3 = [];
     if (model && t3 > 0.01) {
-      const pts = model.mp.map(proj), fz = model.mv.map((u) => rot3(normal(u))[2]);
-      const B = 6, paths = Array.from({ length: B }, () => new Path2D());
-      for (const [a, b] of model.me) {
-        const f = (fz[a] + fz[b]) / 2, k = Math.max(0, Math.min(B - 1, Math.floor(((f + 1) / 2) * B)));
-        const pa = pts[a], pb = pts[b];
-        paths[k].moveTo(pa[0], pa[1]); paths[k].lineTo(pb[0], pb[1]);
+      ctx.lineWidth = hair;
+      for (const L of model.extra) {
+        if (L.a.appear < 0.5 || L.b.appear < 0.5) continue;
+        const lit = related && related.has(L.a) && related.has(L.b);
+        const base = (lit ? 0.5 : 0.2) * Math.min(L.a.focus, L.b.focus) * t3;
+        const n = L.list.length - 1, upto = Math.max(1, Math.round(n * Math.min(1, t3 * 1.2)));
+        let prev = null;
+        for (let i = 0; i <= upto; i++) {
+          const q = L.list[i], [X, Y] = proj(q.p), pt = [X, Y, facing(q.u)];
+          if (prev) {
+            if (Math.min(prev[2], pt[2]) > 0.3) segs3.push([prev[0], prev[1], pt[0], pt[1]]);
+            ctx.strokeStyle = `rgba(0,0,0,${base * (0.12 + 0.88 * Math.min(prev[2], pt[2]))})`;
+            ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(pt[0], pt[1]); ctx.stroke();
+          }
+          prev = pt;
+        }
       }
-      ctx.lineWidth = hair * 0.8;
-      paths.forEach((path, k) => {
-        ctx.strokeStyle = `rgba(0,0,0,${(0.02 + 0.16 * (k / (B - 1)) ** 2) * t3})`;
-        ctx.stroke(path);
-      });
-      // the mesh's own vertices: small dots, so the whole surface reads as one graph
-      const dots = Array.from({ length: B }, () => new Path2D()), dr = 1.7 * hair;
-      pts.forEach((q, i) => {
-        if (model.nodeV.has(i)) return;
-        const k = Math.max(0, Math.min(B - 1, Math.floor(((fz[i] + 1) / 2) * B)));
-        dots[k].moveTo(q[0] + dr * q[3], q[1]); dots[k].arc(q[0], q[1], dr * q[3], 0, Math.PI * 2);
-      });
-      dots.forEach((path, k) => {
-        ctx.fillStyle = `rgba(0,0,0,${(0.05 + 0.5 * (k / (B - 1)) ** 2) * t3})`;
-        ctx.fill(path);
-      });
     }
 
-    // in 3D: lines follow the surface, fading where it turns away
-    const segs3 = [];
+    // in 3D: your lines, along the ball, fading where it turns away
     if (model && t3 > 0.001) {
       for (const [p, c] of edges) {
         if (c.appear < 0.01) continue;
