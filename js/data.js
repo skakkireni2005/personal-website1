@@ -41,6 +41,7 @@ window.GRAPH = {
       skills: ["rf", "avionics", "python"] },
     { id: "amazon", parent: "experience", label: "Amazon",
       meta: "Software Engineer Intern", when: "Sep – Dec 2026",
+      url: "https://atoz.amazon/en-us/jobs/teams/finance-and-global-business-services/finance/worldwide-amazon-stores",
       body: ["Write-up coming soon."],
       skills: ["python"] },
     { id: "nvidia", parent: "experience", label: "NVIDIA",
