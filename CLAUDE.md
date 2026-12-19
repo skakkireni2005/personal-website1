@@ -91,6 +91,11 @@ The summary page lists every child of `experience`, and the projects named in `d
 
 ## Deploy
 
+GitHub Pages lets browsers keep files for 10 minutes. `index.html` links its CSS and JS with a
+version tag (`css/style.css?v=2`); **bump the number on every push that changes CSS or JS**, or
+visitors can get a new page with an old stylesheet or script.
+
+
 GitHub Pages serves the repo root of `main` directly (Settings → Pages → Source: Deploy from a
 branch → `main` / `/ (root)`). Every push to `main` goes live in about a minute. No build step.
 

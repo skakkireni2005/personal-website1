@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Caveat:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=2" />
 </head>
 <body class="landing">
   <canvas id="field" aria-hidden="true"></canvas>
@@ -85,8 +85,8 @@
     <div class="noscript">This site is an interactive map and needs JavaScript.</div>
   </noscript>
 
-  <script src="js/data.js"></script>
-  <script src="js/field.js"></script>
+  <script src="js/data.js?v=2"></script>
+  <script src="js/field.js?v=2"></script>
   <script>
     // A link straight to a node (#spacex) or to the graph (#graph) skips the summary page.
     if (location.hash.length > 1) {
@@ -94,7 +94,7 @@
       document.getElementById("landing").hidden = true;
     }
   </script>
-  <script src="js/main.js"></script>
-  <script src="js/landing.js"></script>
+  <script src="js/main.js?v=2"></script>
+  <script src="js/landing.js?v=2"></script>
 </body>
 </html>
