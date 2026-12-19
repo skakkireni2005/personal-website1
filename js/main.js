@@ -206,11 +206,128 @@
     let s = 1, ok = false;
     for (let i = 0; i < 40 && !ok; i++) { placeRings(s); ok = validate(); if (!ok) s *= 1.06; }
     if (!ok) console.warn("Graph layout: could not place every label without touching something.");
+    model = null; if (mode3) build3D();
     // intro: unfold ring by ring, sweeping around each ring
     const order = nodes.slice().sort((a, b) => a.depth - b.depth || a.ang - b.ang);
     order.forEach((n, i) => (n.delay = n.depth * 0.22 + i * 0.012));
     buildOutline();
   }
+
+  // ------------------------------------------------------------------ 3D: the starfish
+  // The flat drawing lives in the plane, and the plane is a sphere missing one point. So the same
+  // graph can sit on a closed surface: here a sphere pulled out into one arm per category, like a
+  // starfish. Still no crossings, Euler characteristic still 2. Lines follow the surface.
+  let mode3 = false, t3 = 0, model = null;
+  const rot = { yaw: 0, pitch: 0, vy: 0, vp: 0 };
+  let rotAim = null, rotating = false;
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const dirAt = (psi, a) => [Math.cos(a) * Math.sin(psi), Math.sin(a) * Math.sin(psi), Math.cos(psi)];
+  const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+  function icosphere(level) {
+    const t = (1 + Math.sqrt(5)) / 2;
+    let v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(norm3);
+    let f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+      [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+    for (let l = 0; l < level; l++) {
+      const cache = new Map(), nf = [];
+      const mid = (a, b) => {
+        const k = a < b ? a + "," + b : b + "," + a;
+        if (!cache.has(k)) { cache.set(k, v.length); v.push(norm3([(v[a][0] + v[b][0]) / 2, (v[a][1] + v[b][1]) / 2, (v[a][2] + v[b][2]) / 2])); }
+        return cache.get(k);
+      };
+      for (const [a, b, c] of f) { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); nf.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]); }
+      f = nf;
+    }
+    const e = new Set(), edgesOut = [];
+    for (const [a, b, c] of f) for (const [x, y] of [[a, b], [b, c], [c, a]]) {
+      const k = x < y ? x + "," + y : y + "," + x;
+      if (!e.has(k)) { e.add(k); edgesOut.push([x, y]); }
+    }
+    return { v, e: edgesOut };
+  }
+
+  function build3D() {
+    const cats = nodes.filter((n) => n.level === "category");
+    const ext = Math.max(...nodes.map((n) => Math.hypot(n.x, n.y)));
+    const A = 2.1, w = 0.3, R = (ext / (1 + A)) * 1.05, FLAT = 0.55;
+    const arms = cats.map((c) => [Math.cos(c.ang), Math.sin(c.ang), 0]);
+    const surf = (u) => {
+      let k = 1;
+      for (const d of arms) { const al = Math.acos(Math.max(-1, Math.min(1, dot3(u, d)))); k += A * Math.exp(-((al / w) ** 2)); }
+      return [u[0] * k * R, u[1] * k * R, u[2] * k * R * FLAT];
+    };
+    // where each circle sits: you at the front, hubs around you, categories at the base of their
+    // arm, entries in a ring around the arm's tip (with four, the ring wraps round to the back)
+    for (const n of nodes) {
+      if (n === root) n.u3 = [0, 0, 1];
+      else if (n.depth === 1) n.u3 = dirAt(0.55, n.ang);
+      else if (n.level === "category") n.u3 = dirAt(1.22, n.ang);
+      else n.u3 = dirAt(1.25, n.ang);
+    }
+    for (const c of cats) {
+      const gap = Math.min(...cats.filter((o) => o !== c).map((o) => Math.abs(wrapPi(o.ang - c.ang))));
+      const beta = Math.min(0.2, 0.3 * gap);
+      const kids = c.children.slice().sort((p, q) => wrapPi(p.ang - c.ang) - wrapPi(q.ang - c.ang));
+      const k = kids.length, half = k > 1 ? (Math.min(130, 45 * (k - 1)) * Math.PI) / 180 : 0;
+      const d = [Math.cos(c.ang), Math.sin(c.ang), 0], e1 = [0, 0, 1], e2 = [-Math.sin(c.ang), Math.cos(c.ang), 0];
+      kids.forEach((n, i) => {
+        const phi = k > 1 ? -half + (2 * half * i) / (k - 1) : 0;
+        n.u3 = norm3([0, 1, 2].map((j) => Math.cos(beta) * d[j] + Math.sin(beta) * (Math.cos(phi) * e1[j] + Math.sin(phi) * e2[j])));
+      });
+    }
+    for (const n of nodes) n.p3 = surf(n.u3);
+    // lines follow the surface: a great arc between the two directions, lifted onto the skin
+    const samples = new Map();
+    for (const [p, c] of edges) {
+      const list = [];
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16, u = norm3([0, 1, 2].map((j) => p.u3[j] * (1 - t) + c.u3[j] * t));
+        list.push({ u, p: surf(u) });
+      }
+      samples.set(c, list);
+    }
+    const sph = icosphere(4);
+    model = { tip: R * (1 + A), flat: FLAT, samples, mv: sph.v, mp: sph.v.map(surf), me: sph.e };
+  }
+
+  function rot3(v) {
+    const cy = Math.cos(rot.yaw), sy = Math.sin(rot.yaw), cp = Math.cos(rot.pitch), sp = Math.sin(rot.pitch);
+    const x = v[0] * cy + v[2] * sy, z1 = -v[0] * sy + v[2] * cy;
+    return [x, v[1] * cp - z1 * sp, v[1] * sp + z1 * cp];
+  }
+  function proj(p) {
+    const r = rot3(p), f = model.tip * 4, s = f / (f - r[2]);
+    return [r[0] * s, r[1] * s, r[2], s];
+  }
+  // how much a point on the skin faces you (1) or faces away (0)
+  // (the skin is flattened front to back, so its outward normal tilts toward the viewer more than u does)
+  const normal = (u) => norm3([u[0], u[1], u[2] / model.flat]);
+  const facing = (u) => { const z = rot3(normal(u))[2]; const k = Math.max(0, Math.min(1, (z + 0.25) / 0.45)); return k * k * (3 - 2 * k); };
+  function faceAim(n) {                           // turn to whichever face (front or back) the circle is on
+    const side = normal(n.u3)[2] >= -0.05 ? 0 : Math.PI;
+    return { yaw: rot.yaw + wrapPi(side - rot.yaw), pitch: 0 };
+  }
+
+  const hintEl = document.querySelector(".hint");
+  const hint2D = hintEl ? hintEl.textContent : "";
+  function setMode3(on) {
+    if (on === mode3) return;
+    mode3 = on;
+    if (on && !model) build3D();
+    document.body.classList.toggle("mode3", on);
+    document.querySelectorAll("[data-dim]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.dim === "3d") === on)));
+    if (hintEl) hintEl.textContent = on
+      ? "Drag to turn it. The same graph on a closed surface, a sphere with five arms: still no crossings, Euler characteristic 2."
+      : hint2D;
+    rotAim = on ? (selected && !selected.isSkill ? faceAim(selected) : null)
+                : { yaw: Math.round(rot.yaw / (2 * Math.PI)) * 2 * Math.PI, pitch: 0 };
+    if (on && !selected) { rot.yaw = 0; rot.pitch = 0; }
+    userMoved = false;
+    fitView();
+  }
+  document.querySelectorAll("[data-dim]").forEach((b) => b.addEventListener("click", () => setMode3(b.dataset.dim === "3d")));
 
   // ------------------------------------------------------------------ lock
   let unlocked = false, unlockAt = 0;
@@ -289,6 +406,13 @@
       return;
     }
     const full = { l: phone() ? 12 : 48, r: W - (phone() ? 12 : 48), t: phone() ? 70 : 84, b: H - (phone() ? 16 : 56) };
+    if (mode3 && model) {
+      const m = model.tip * 1.08, b = { x0: -m, x1: m, y0: -m, y1: m };
+      let f = frame_(b, freeArea(), 1.3);
+      if (selected && f.z < 0.6) f = frame_(b, full, 1.3);
+      Object.assign(target, f);
+      return;
+    }
     let f = frame_(bounds(), freeArea(), 1.3);
     // with the panel open, squeeze the graph beside it only while text stays readable
     if (selected && f.z < 0.7) f = frame_(bounds(), full, 1.3);
@@ -299,6 +423,7 @@
   function refit() {
     fitView();
     if (!selected || !unlocked) return;
+    if (mode3) { if (!selected.isSkill) rotAim = faceAim(selected); return; }
     const a = freeArea(), b = bounds();
     const fits = (b.x1 - target.x) * target.z + W / 2 <= a.r + 1 && (b.y1 - target.y) * target.z + H / 2 <= a.b + 1;
     if (fits) return;
@@ -314,6 +439,7 @@
   // pan just enough to bring a node into the free area
   function ensureVisible(n) {
     if (n.isSkill) return;
+    if (mode3) { rotAim = faceAim(n); return; }
     const a = freeArea(), z = target.z;
     const sx = (n.x - target.x) * z + W / 2, sy = (n.y - target.y) * z + H / 2;
     if (sx < a.l + 40 || sx > a.r - 40 || sy < a.t + 30 || sy > a.b - 30) {
@@ -323,6 +449,7 @@
   }
 
   function clampPan() {
+    if (mode3) return;
     const b = bounds(), mx = (W / 2 / target.z) * 0.85, my = (H / 2 / target.z) * 0.85;
     target.x = Math.min(b.x1 + mx, Math.max(b.x0 - mx, target.x));
     target.y = Math.min(b.y1 + my, Math.max(b.y0 - my, target.y));
@@ -341,10 +468,10 @@
     const [wx, wy] = toWorld(sx, sy);
     let best = null, bestD = Infinity;
     for (const n of nodes) {
-      if (n.appear < 0.5) continue;
-      const r = (n === root ? rootR : st(n).r) + 8 / cam.z;
+      if (n.appear < 0.5 || n.vis < 0.5) continue;
+      const r = (n === root ? rootR : st(n).r) * (n.scale || 1) + 8 / cam.z;
       const d = Math.hypot(wx - n.dx, wy - n.dy);
-      const lr = labelRect(n, n.labelKind || "below", n.dx, n.dy);
+      const lr = labelRect(n, kindOf(n), n.dx, n.dy);
       const onLabel = labelAlpha(n) > 0.5 && wx > lr.x0 - 3 && wx < lr.x1 + 3 && wy > lr.y0 - 3 && wy < lr.y1 + 3;
       if ((d < r || onLabel) && d < bestD) { best = n; bestD = d; }
     }
@@ -385,6 +512,14 @@
       return;
     }
     if (!moved || !unlocked) return;
+    if (mode3) {
+      const k = 0.007;
+      rot.yaw += (e.clientX - prev.x) * k; rot.pitch -= (e.clientY - prev.y) * k;
+      rot.pitch = Math.max(-1.35, Math.min(1.35, rot.pitch));
+      rot.vy = (e.clientX - prev.x) * k * 60; rot.vp = -(e.clientY - prev.y) * k * 60;
+      rotAim = null; rotating = true; userMoved = true;
+      return;
+    }
     if (downNode) {
       // pull a node around; it springs back when let go
       const [wx, wy] = toWorld(e.clientX, e.clientY);
@@ -407,7 +542,7 @@
       else if (downNode && unlocked) select(downNode);
       else if (!downNode && unlocked) select(null);
     }
-    dragging = null; panning = false; downNode = null; downAt = null;
+    dragging = null; panning = false; downNode = null; downAt = null; rotating = false;
     if (e.pointerType !== "mouse") { pointer.inside = false; hovered = null; }
   }
   graphCanvas.addEventListener("pointerup", endPointer);
@@ -567,6 +702,9 @@
     return s;
   }
 
+  // in 3D a label sits on the outer side of its circle, as seen from the front
+  const kindOf = (n) => (t3 > 0.5 && n !== root ? n.kind3 || (n.dx >= 0 ? "right" : "left") : n.labelKind || "below");
+
   // labels of small nodes fade out when zoomed too far out to read
   function labelAlpha(n) {
     if (n.level === "root" || n.level === "hub") return 1;
@@ -608,6 +746,18 @@
     cam.y = ease(cam.y, target.y, camRate, dt);
     cam.z = ease(cam.z, target.z, camRate, dt);
     rootR = ease(rootR, unlocked ? STYLE.root.r : 34, 5, dt);
+    t3 = reduceMotion ? (mode3 ? 1 : 0) : ease(t3, mode3 ? 1 : 0, 2.6, dt);
+    if (model && t3 > 0.001) {
+      if (rotAim) {
+        const k = reduceMotion ? 1 : 1 - Math.exp(-4 * dt);
+        rot.yaw += (rotAim.yaw - rot.yaw) * k; rot.pitch += (rotAim.pitch - rot.pitch) * k;
+        rot.vy = rot.vp = 0;
+      } else if (!rotating) {
+        rot.yaw += rot.vy * dt; rot.pitch = Math.max(-1.35, Math.min(1.35, rot.pitch + rot.vp * dt));
+        rot.vy *= Math.exp(-dt * 2.5); rot.vp *= Math.exp(-dt * 2.5);
+        if (!reduceMotion && mode3 && !hovered && !selected && !kbdNode) rot.yaw += 0.12 * dt * Math.min(1, t3 * 1.5);   // a slow turn, so it reads as 3D
+      }
+    }
 
     const f = unlocked ? (hovered || kbdNode || selected) : null;
     if (f !== focusKey) { focusKey = f; related = f ? relatedTo(f) : null; }
@@ -633,6 +783,12 @@
       const fx = p ? p.dx : n.x, fy = p ? p.dy : n.y;
       n.dx = fx + (n.x + n.ox - fx) * n.appear;
       n.dy = fy + (n.y + n.oy - fy) * n.appear;
+      n.d2x = n.dx; n.d2y = n.dy;
+      if (model && t3 > 0.001) {
+        const [X, Y, Z, s] = proj(n.p3);
+        n.dx += (X - n.dx) * t3; n.dy += (Y - n.dy) * t3;
+        n.vis = 1 + (facing(n.u3) - 1) * t3; n.scale = 1 + (s - 1) * t3; n.zd = Z;
+      } else { n.vis = 1; n.scale = 1; n.zd = 0; }
     }
 
     // lens: follows the cursor, pulled into the nearest node
@@ -677,8 +833,49 @@
     ctx.lineCap = "round";
     const rad = (n) => (n === root ? rootR : st(n).r) * (0.35 + 0.65 * n.appear) * (1 + n.hover * 0.25);
 
+    // the starfish's skin: a faint triangle mesh, brighter where it faces you
+    if (model && t3 > 0.01) {
+      const pts = model.mp.map(proj), fz = model.mv.map((u) => rot3(normal(u))[2]);
+      const B = 6, paths = Array.from({ length: B }, () => new Path2D());
+      for (const [a, b] of model.me) {
+        const f = (fz[a] + fz[b]) / 2, k = Math.max(0, Math.min(B - 1, Math.floor(((f + 1) / 2) * B)));
+        const pa = pts[a], pb = pts[b];
+        paths[k].moveTo(pa[0], pa[1]); paths[k].lineTo(pb[0], pb[1]);
+      }
+      ctx.lineWidth = hair * 0.8;
+      paths.forEach((path, k) => {
+        ctx.strokeStyle = `rgba(0,0,0,${(0.014 + 0.085 * (k / (B - 1)) ** 2) * t3})`;
+        ctx.stroke(path);
+      });
+    }
+
+    // in 3D: lines follow the surface, fading where it turns away
+    const segs3 = [];
+    if (model && t3 > 0.001) {
+      for (const [p, c] of edges) {
+        if (c.appear < 0.01) continue;
+        const lit = related && related.has(p) && related.has(c);
+        const base = (lit ? 0.7 : 0.32) * Math.min(p.focus, c.focus) * c.appear;
+        const list = model.samples.get(c);
+        let prev = null;
+        ctx.lineWidth = lit ? hair * 1.4 : hair;
+        list.forEach((q, i) => {
+          const t = i / (list.length - 1);
+          const lx = p.d2x + (c.d2x - p.d2x) * t, ly = p.d2y + (c.d2y - p.d2y) * t;
+          const [X, Y] = proj(q.p);
+          const pt = [lx + (X - lx) * t3, ly + (Y - ly) * t3, 1 + (facing(q.u) - 1) * t3];
+          if (prev) {
+            if (Math.min(prev[2], pt[2]) > 0.3) segs3.push([prev[0], prev[1], pt[0], pt[1]]);
+            ctx.strokeStyle = `rgba(0,0,0,${base * (0.15 + 0.85 * Math.min(prev[2], pt[2]))})`;
+            ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(pt[0], pt[1]); ctx.stroke();
+          }
+          prev = pt;
+        });
+      }
+    }
+
     // edges: straight hairlines between circle rims
-    for (const [p, c] of edges) {
+    if (!(model && t3 > 0.001)) for (const [p, c] of edges) {
       if (c.appear < 0.01) continue;
       const lit = related && related.has(p) && related.has(c);
       const a = (lit ? 0.7 : 0.3) * Math.min(p.focus, c.focus) * c.appear;
@@ -691,10 +888,11 @@
       ctx.beginPath(); ctx.moveTo(p.dx + ux * rp, p.dy + uy * rp); ctx.lineTo(c.dx - ux * rc, c.dy - uy * rc); ctx.stroke();
     }
 
-    // circles
-    for (const n of nodes) {
+    // circles (in 3D, far ones first so near ones cover them)
+    const order = model && t3 > 0.001 ? nodes.slice().sort((p, q) => p.zd - q.zd) : nodes;
+    for (const n of order) {
       if (n.appear < 0.01) continue;
-      const a = n.focus * n.appear, r = rad(n);
+      const a = n.focus * n.appear * (0.14 + 0.86 * n.vis), r = rad(n) * n.scale;
       if (n.hover > 0.01) {
         ctx.fillStyle = `rgba(0,0,0,${0.07 * n.hover * a})`;
         ctx.beginPath(); ctx.arc(n.dx, n.dy, r + 4.5, 0, Math.PI * 2); ctx.fill();
@@ -707,15 +905,32 @@
       ctx.beginPath(); ctx.arc(n.dx, n.dy, r, 0, Math.PI * 2); ctx.fill();
     }
 
+    // in 3D, each label keeps its side of the circle unless a line or circle runs into it
+    if (model && t3 > 0.5) {
+      const free = (n, kind) => {
+        const r = labelRect(n, kind, n.dx, n.dy), pr = { x0: r.x0 - 3, x1: r.x1 + 3, y0: r.y0 - 2, y1: r.y1 + 2 };
+        if (segs3.some((q) => segRect(q[0], q[1], q[2], q[3], pr))) return false;
+        return !nodes.some((m) => m.vis > 0.3 && rectCircle(r, m.dx, m.dy, st(m).r * m.scale + 3));
+      };
+      for (const n of nodes) {
+        if (n === root || n.vis < 0.35) continue;
+        const side = n.dx >= 0 ? "right" : "left";
+        if (n.kind3 && free(n, n.kind3)) continue;
+        const prefs = [side, n.dy >= 0 ? "below" : "above", side === "right" ? "left" : "right", n.dy >= 0 ? "above" : "below",
+          "belowRight", "belowLeft", "aboveRight", "aboveLeft"];
+        n.kind3 = prefs.find((k) => free(n, k)) || n.kind3 || side;
+      }
+    }
+
     // labels
     ctx.textBaseline = "middle";
     for (const n of nodes) {
       if (n.appear < 0.05) continue;
-      const la = labelAlpha(n);
+      const la = labelAlpha(n) * Math.max(0, (n.vis - 0.35) / 0.65);
       if (la < 0.02) continue;
       const s = st(n);
       const shift = n === root ? rootR - s.r : 0;    // the center circle is bigger before opening
-      const r = labelRect(n, n.labelKind || "below", n.dx, n.dy + shift);
+      const r = labelRect(n, kindOf(n), n.dx, n.dy + shift);
       ctx.font = fontOf(n);
       ctx.textAlign = r.align;
       ctx.fillStyle = `rgba(0,0,0,${Math.min(1, s.ink + n.hover * 0.3) * n.focus * n.appear * la})`;
@@ -738,7 +953,7 @@
 
     // keyboard focus ring around the circle and its label
     if (kbdNode && !kbdNode.isSkill && kbdNode.appear > 0.5) {
-      const r = labelRect(kbdNode, kbdNode.labelKind || "below", kbdNode.dx, kbdNode.dy), cr = rad(kbdNode);
+      const r = labelRect(kbdNode, kindOf(kbdNode), kbdNode.dx, kbdNode.dy), cr = rad(kbdNode);
       const x0 = Math.min(r.x0, kbdNode.dx - cr) - 6, x1 = Math.max(r.x1, kbdNode.dx + cr) + 6;
       const y0 = Math.min(r.y0, kbdNode.dy - cr) - 6, y1 = Math.max(r.y1, kbdNode.dy + cr) + 6;
       ctx.strokeStyle = "rgba(0,0,0,0.9)"; ctx.lineWidth = 2 * hair;
