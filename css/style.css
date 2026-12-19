@@ -207,7 +207,7 @@ body:not(.unlocked) #reset { opacity: 0; pointer-events: none; transition-delay:
   .cards.two { grid-template-columns: 1fr; }
 }
 
-/* ---------- 2D / 3D switch (mockup) ---------- */
+/* ---------- 2D / 3D switch ---------- */
 .seg {
   position: fixed; left: 28px; bottom: 22px;
   display: inline-flex; padding: 3px;

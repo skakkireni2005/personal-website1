@@ -33,6 +33,19 @@ Behind it, the whole site is **one explorable graph** (think Obsidian's graph vi
   and deterministic, not a force simulation: each branch owns a wedge, rings are spaced so lines
   stay in their wedge, and `validate()` in main.js checks circles, lines and labels and spreads
   the graph out until everything fits. Don't add cross links between branches; they would cross.
+- **Two graphs, 2D and 3D** (owner's decision; a "2D / 3D" switch at the bottom left of graph mode).
+  - **2D** is the radial tree described here: flat, no crossings. This is the default.
+  - **3D** is a closed version of the same graph: extra lines are added between neighbouring
+    entries (only ones that cross nothing) until every region is a triangle, the outermost entries
+    are joined across the back, and it's drawn on an abstract closed surface (a sphere pulled into
+    one lobe per category, flattened and rippled). Every node connects round; V − E + F = 2
+    (currently 22 − 60 + 40). The owner rejected a plain ball, a mesh skin with extra dots, a
+    torus mode, and lines that don't wrap around. Drag turns it; selecting turns partway toward
+    the entry.
+  - **Both must stay in step.** Any new node or edge must show up correctly in both views. Both
+    are built from `data.js`, so adding content updates both, but after any content or layout
+    change check both: 2D still has no overlaps or crossings, and 3D still closes up with no
+    crossings and V − E + F = 2 (the 3D hint shows the live count).
 - Landscape screens put Professional on the right and Personal on the left; portrait (phones)
   puts Professional on top. Nodes can be tugged and spring back.
 - Clicking a node opens its content in a side panel (bottom sheet on phones); the URL hash

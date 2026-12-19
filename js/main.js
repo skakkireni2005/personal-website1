@@ -10,6 +10,12 @@
  *   - Labels are placed afterwards, each at the first spot that touches no circle, line or other
  *     label. If one can't fit, the whole graph is spaced out a little and laid out again.
  * Skills are not drawn: they live in the panel, and opening one highlights where it's used.
+ *
+ * There are two graphs, both built from js/data.js:
+ *   - 2D: the tree above, flat, no crossings.
+ *   - 3D (build3D): the same nodes, filled in with extra lines until every region is a triangle
+ *     and closed up across the back, drawn on an abstract closed surface (one lobe per category).
+ *     Every node connects to its neighbours all the way round; V - E + F = 2.
  */
 (function () {
   "use strict";
