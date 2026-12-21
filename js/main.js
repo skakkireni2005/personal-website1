@@ -279,20 +279,19 @@
       return [Math.cos(n.ang) * Math.sin(psi), Math.sin(n.ang) * Math.sin(psi), Math.cos(psi)];
     });
     const ext = Math.max(...nodes.map((n) => Math.hypot(n.x, n.y)));
-    // the surface: a sphere pulled out into one arm per category (toward its entries), flattened
-    // front to back, with a slow ripple so it reads as organic. Pulling and rippling a sphere
-    // never tears it, so lines that don't cross on the sphere don't cross on this either.
+    // the surface: a sphere pulled out into one pointed arm per category (toward its entries) and
+    // flattened front to back, like a star. Pulling a sphere never tears it, so lines that don't
+    // cross on the sphere don't cross on this either.
     const FLAT = 0.62;
     const arms = nodes.filter((n) => n.level === "category").map((c) => {
       const kids = c.children.map((k) => U[id.get(k)]);
       const axis = norm3([0, 1, 2].map((j) => kids.reduce((a, u) => a + u[j], 0)));
       const spread = Math.max(0.12, ...kids.map((u) => Math.acos(Math.max(-1, Math.min(1, dot3(u, axis))))));
-      return { axis, w: spread * 0.9 + 0.16 };
+      return { axis, w: spread * 1.15 + 0.36 };
     });
     const shape = (u) => {
-      let k = 0.78;
-      for (const a of arms) { const al = Math.acos(Math.max(-1, Math.min(1, dot3(u, a.axis)))); k += 1.25 * Math.exp(-((al / a.w) ** 2)); }
-      k *= 1 + 0.07 * Math.sin(3.1 * u[0] + 1.3) * Math.sin(2.7 * u[1] + 0.4) + 0.05 * Math.sin(4.3 * u[2] + 2.1 * u[0]);
+      let k = 0.66;                               // cone-shaped arms: straight sides, a sharp point
+      for (const a of arms) { const al = Math.acos(Math.max(-1, Math.min(1, dot3(u, a.axis)))); k += 1.7 * Math.max(0, 1 - al / a.w) ** 1.45; }
       return k;
     };
     const R = ext * 0.42;
@@ -317,15 +316,41 @@
     });
     const next = new Array(darts.length);
     for (const list of around.values()) { list.sort((x, y) => darts[x].ang - darts[y].ang); list.forEach((d, k) => (next[d] = list[(k + 1) % list.length])); }
-    const seen = new Array(darts.length).fill(false);
-    let F = 0;
-    for (let s0 = 0; s0 < darts.length; s0++) { if (seen[s0]) continue; F++; let d = s0; do { seen[d] = true; d = next[d ^ 1]; } while (d !== s0); }
+    const seen = new Array(darts.length).fill(false), faceDarts = [];
+    for (let s0 = 0; s0 < darts.length; s0++) {
+      if (seen[s0]) continue;
+      const fd = []; let d = s0;
+      do { seen[d] = true; fd.push(d); d = next[d ^ 1]; } while (d !== s0);
+      faceDarts.push(fd);
+    }
+    const F = faceDarts.length;
 
-    const samples = new Map();
-    for (const [p, ch] of edges) { const list = arc(p.u3, ch.u3, 18).map((u) => ({ u, p: surf(u) })); samples.set(ch, list); }
-    const extra = lines.slice(edges.length).map(([a, b]) => ({ a: nodes[a], b: nodes[b], list: arc(U[a], U[b], 28).map((u) => ({ u, p: surf(u) })) }));
-    const tip = Math.max(...[...samples.values()].flat().concat(extra.flatMap((L) => L.list)).map((q) => Math.hypot(q.p[0], q.p[1], q.p[2])));
-    model = { tip, flat: FLAT, samples, extra, V: N, E: lines.length, F };
+    // every line as a few straight pieces along the surface (few, so faces stay flat and sharp)
+    const SEG = 7;
+    const L3 = lines.map(([a, b], e) => ({
+      a: nodes[a], b: nodes[b], tree: e < edges.length,
+      list: arc(U[a], U[b], SEG).map((u) => ({ u, p: surf(u) })), faces: [],
+    }));
+    // faces: the regions between lines, each a flat-shaded patch; which way is "out" is fixed here
+    const newell = (P) => {
+      let x = 0, y = 0, z = 0;
+      for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); }
+      return [x, y, z];
+    };
+    const nodeFaces = nodes.map(() => []);
+    const faces = faceDarts.map((fd, fi) => {
+      const ds = fd.map((d) => ({ e: d >> 1, rev: (d & 1) === 1 }));
+      ds.forEach(({ e }) => { L3[e].faces.push(fi); });
+      fd.forEach((d) => nodeFaces[darts[d][0]].push(fi));
+      const P = [];
+      for (const { e, rev } of ds) { const seq = rev ? L3[e].list.slice().reverse() : L3[e].list; for (let i = 0; i < seq.length - 1; i++) P.push(seq[i].p); }
+      const nrm = newell(P), c = [0, 1, 2].map((j) => P.reduce((acc, q) => acc + q[j], 0) / P.length);
+      return { ds, sign: dot3(nrm, c) >= 0 ? 1 : -1 };
+    });
+    nodes.forEach((n, i) => (n.faces3 = nodeFaces[i]));
+    const extra = L3.filter((L) => !L.tree);
+    const tip = Math.max(...L3.flatMap((L) => L.list).map((q) => Math.hypot(q.p[0], q.p[1], q.p[2])));
+    model = { tip, flat: FLAT, lines: L3, faces, extra, V: N, E: lines.length, F };
   }
 
   function rot3(v) {
@@ -334,7 +359,7 @@
     return [x, v[1] * cp - z1 * sp, v[1] * sp + z1 * cp];
   }
   function proj(p) {
-    const r = rot3(p), f = model.tip * 4, s = f / (f - r[2]);
+    const r = rot3(p), f = model.tip * 2.8, s = f / (f - r[2]);
     return [r[0] * s, r[1] * s, r[2], s];
   }
   // how much a point on the skin faces you (1) or faces away (0)
@@ -867,6 +892,99 @@
   }
 
   // ------------------------------------------------------------------ draw
+  function drawNode(n, rad, hair) {
+    if (n.appear < 0.01) return;
+    const a = n.focus * n.appear * n.vis, r = rad(n) * n.scale;
+    if (a < 0.01) return;
+    if (n.hover > 0.01) {
+      ctx.fillStyle = `rgba(0,0,0,${0.07 * n.hover * a})`;
+      ctx.beginPath(); ctx.arc(n.dx, n.dy, r + 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+    if (n.mark > 0.01) {                         // entries that use the open skill
+      ctx.strokeStyle = `rgba(0,0,0,${0.8 * n.mark * a})`; ctx.lineWidth = hair * 1.3;
+      ctx.beginPath(); ctx.arc(n.dx, n.dy, r + 2.5 + 1.5 * n.mark, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = `rgba(0,0,0,${a})`;
+    ctx.beginPath(); ctx.arc(n.dx, n.dy, r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // 3D: a solid, faceted star. Faces are flat-shaded by a light from the upper left; only the side
+  // facing you is drawn, and faces, lines and circles are painted back to front, so the near side
+  // covers the far side the way a real object does.
+  const LIGHT = norm3([-0.72, -0.62, 0.32]);       // low, from the upper left, so facets read clearly
+  function draw3D(hair, rad, segs3) {
+    const M = model, eps = M.tip * 0.025;
+    // every line's points: on screen (morphing from the flat drawing for your own lines) and in depth
+    const LP = M.lines.map((L) => {
+      const n = L.list.length - 1;
+      return L.list.map((q, i) => {
+        const r = rot3(q.p), [X, Y] = proj(q.p);
+        let x = X, y = Y;
+        if (L.tree) {
+          const t = i / n, lx = L.a.d2x + (L.b.d2x - L.a.d2x) * t, ly = L.a.d2y + (L.b.d2y - L.a.d2y) * t;
+          x = lx + (X - lx) * t3; y = ly + (Y - ly) * t3;
+        }
+        return [x, y, r];
+      });
+    });
+    const items = [], front = [];
+    const fill = Math.min(1, t3 * 1.15) ** 2;
+    for (const f of M.faces) {
+      const pts = [];
+      for (const { e, rev } of f.ds) { const seq = rev ? LP[e].slice().reverse() : LP[e]; for (let i = 0; i < seq.length - 1; i++) pts.push(seq[i]); }
+      let x = 0, y = 0, z = 0, depth = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i][2], b = pts[(i + 1) % pts.length][2];
+        x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]);
+        depth += a[2];
+      }
+      const nn = norm3([x * f.sign, y * f.sign, z * f.sign]);
+      f.nz = nn[2];
+      if (f.nz > 0 && fill > 0.004) {
+        const lam = 0.5 + 0.5 * dot3(nn, LIGHT), g = Math.round(192 + 62 * lam * lam); // soft wrap light: no flat dark sides
+        front.push(pts);
+        items.push({ z: depth / pts.length, draw: () => {
+          ctx.fillStyle = `rgba(${g},${g},${g},${fill})`;
+          ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); ctx.fill();
+        } });
+      }
+    }
+    const seenBy = (list) => { const m = Math.max(...list.map((fi) => M.faces[fi].nz)); const k = Math.max(0, Math.min(1, (m + 0.02) / 0.14)); return k * k * (3 - 2 * k); };
+    // lines: your own darker, the closing ones lighter; hidden where the star turns away
+    M.lines.forEach((L, e) => {
+      if (L.a.appear < 0.5 && !L.tree) return;
+      if (L.tree && L.b.appear < 0.01) return;
+      const v = 1 - t3 * (1 - seenBy(L.faces));
+      if (v < 0.01) return;
+      const lit = related && related.has(L.a) && related.has(L.b);
+      const base = (L.tree ? (lit ? 0.85 : 0.5) * L.b.appear : (lit ? 0.6 : 0.24) * t3) * Math.min(L.a.focus, L.b.focus) * v;
+      const P = LP[e], n = P.length - 1, upto = L.tree ? n : Math.max(1, Math.round(n * Math.min(1, t3 * 1.2)));
+      for (let i = 1; i <= upto; i++) {
+        const p0 = P[i - 1], p1 = P[i];
+        if (v > 0.5) segs3.push([p0[0], p0[1], p1[0], p1[1]]);
+        items.push({ z: (p0[2][2] + p1[2][2]) / 2 + eps, draw: () => {
+          ctx.strokeStyle = `rgba(0,0,0,${base})`; ctx.lineWidth = (lit ? 1.5 : L.tree ? 1.1 : 0.9) * hair;
+          ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+        } });
+      }
+    });
+    // a soft shadow under the whole star, so it lifts off the page
+    if (front.length && fill > 0.01) {
+      ctx.save();
+      ctx.shadowColor = `rgba(0,0,0,${0.16 * fill})`;
+      ctx.shadowBlur = 38 * dpr; ctx.shadowOffsetY = 18 * dpr; ctx.shadowOffsetX = 6 * dpr;
+      ctx.fillStyle = `rgba(250,250,250,${fill})`;
+      ctx.beginPath();
+      for (const pts of front) { pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); }
+      ctx.fill();
+      ctx.restore();
+    }
+    items.sort((p, q) => p.z - q.z).forEach((it) => it.draw());
+    // circles go on top: shown where one of their faces looks at you, far ones first
+    for (const n of nodes) n.vis = 1 - t3 * (1 - seenBy(n.faces3));
+    nodes.slice().sort((p, q) => p.zd - q.zd).forEach((n) => drawNode(n, rad, hair));
+  }
+
   function draw(t) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, graphCanvas.width, graphCanvas.height);
@@ -876,54 +994,12 @@
     ctx.lineCap = "round";
     const rad = (n) => (n === root ? rootR : st(n).r) * (0.35 + 0.65 * n.appear) * (1 + n.hover * 0.25);
 
-    // in 3D: the lines that close the graph up, lighter than your own lines
     const segs3 = [];
-    if (model && t3 > 0.01) {
-      ctx.lineWidth = hair;
-      for (const L of model.extra) {
-        if (L.a.appear < 0.5 || L.b.appear < 0.5) continue;
-        const lit = related && related.has(L.a) && related.has(L.b);
-        const base = (lit ? 0.5 : 0.2) * Math.min(L.a.focus, L.b.focus) * t3;
-        const n = L.list.length - 1, upto = Math.max(1, Math.round(n * Math.min(1, t3 * 1.2)));
-        let prev = null;
-        for (let i = 0; i <= upto; i++) {
-          const q = L.list[i], [X, Y] = proj(q.p), pt = [X, Y, facing(q.u)];
-          if (prev) {
-            if (Math.min(prev[2], pt[2]) > 0.3) segs3.push([prev[0], prev[1], pt[0], pt[1]]);
-            ctx.strokeStyle = `rgba(0,0,0,${base * (0.12 + 0.88 * Math.min(prev[2], pt[2]))})`;
-            ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(pt[0], pt[1]); ctx.stroke();
-          }
-          prev = pt;
-        }
-      }
-    }
-
-    // in 3D: your lines, along the ball, fading where it turns away
-    if (model && t3 > 0.001) {
-      for (const [p, c] of edges) {
-        if (c.appear < 0.01) continue;
-        const lit = related && related.has(p) && related.has(c);
-        const base = (lit ? 0.7 : 0.32) * Math.min(p.focus, c.focus) * c.appear;
-        const list = model.samples.get(c);
-        let prev = null;
-        ctx.lineWidth = lit ? hair * 1.4 : hair;
-        list.forEach((q, i) => {
-          const t = i / (list.length - 1);
-          const lx = p.d2x + (c.d2x - p.d2x) * t, ly = p.d2y + (c.d2y - p.d2y) * t;
-          const [X, Y] = proj(q.p);
-          const pt = [lx + (X - lx) * t3, ly + (Y - ly) * t3, 1 + (facing(q.u) - 1) * t3];
-          if (prev) {
-            if (Math.min(prev[2], pt[2]) > 0.3) segs3.push([prev[0], prev[1], pt[0], pt[1]]);
-            ctx.strokeStyle = `rgba(0,0,0,${base * (0.15 + 0.85 * Math.min(prev[2], pt[2]))})`;
-            ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(pt[0], pt[1]); ctx.stroke();
-          }
-          prev = pt;
-        });
-      }
-    }
+    const solid = model && t3 > 0.001;
+    if (solid) draw3D(hair, rad, segs3);
 
     // edges: straight hairlines between circle rims
-    if (!(model && t3 > 0.001)) for (const [p, c] of edges) {
+    if (!solid) for (const [p, c] of edges) {
       if (c.appear < 0.01) continue;
       const lit = related && related.has(p) && related.has(c);
       const a = (lit ? 0.7 : 0.3) * Math.min(p.focus, c.focus) * c.appear;
@@ -936,22 +1012,8 @@
       ctx.beginPath(); ctx.moveTo(p.dx + ux * rp, p.dy + uy * rp); ctx.lineTo(c.dx - ux * rc, c.dy - uy * rc); ctx.stroke();
     }
 
-    // circles (in 3D, far ones first so near ones cover them)
-    const order = model && t3 > 0.001 ? nodes.slice().sort((p, q) => p.zd - q.zd) : nodes;
-    for (const n of order) {
-      if (n.appear < 0.01) continue;
-      const a = n.focus * n.appear * (0.14 + 0.86 * n.vis), r = rad(n) * n.scale;
-      if (n.hover > 0.01) {
-        ctx.fillStyle = `rgba(0,0,0,${0.07 * n.hover * a})`;
-        ctx.beginPath(); ctx.arc(n.dx, n.dy, r + 4.5, 0, Math.PI * 2); ctx.fill();
-      }
-      if (n.mark > 0.01) {                       // entries that use the open skill
-        ctx.strokeStyle = `rgba(0,0,0,${0.8 * n.mark * a})`; ctx.lineWidth = hair * 1.3;
-        ctx.beginPath(); ctx.arc(n.dx, n.dy, r + 2.5 + 1.5 * n.mark, 0, Math.PI * 2); ctx.stroke();
-      }
-      ctx.fillStyle = `rgba(0,0,0,${a})`;
-      ctx.beginPath(); ctx.arc(n.dx, n.dy, r, 0, Math.PI * 2); ctx.fill();
-    }
+    // circles (in 3D they're drawn inside draw3D, in depth order with the faces)
+    if (!solid) for (const n of nodes) drawNode(n, rad, hair);
 
     // in 3D, each label keeps its side of the circle unless a line or circle runs into it
     if (model && t3 > 0.5) {
@@ -960,13 +1022,16 @@
         if (segs3.some((q) => segRect(q[0], q[1], q[2], q[3], pr))) return false;
         return !nodes.some((m) => m.vis > 0.3 && rectCircle(r, m.dx, m.dy, st(m).r * m.scale + 3));
       };
-      for (const n of nodes) {
+      const taken = [labelRect(root, "below", root.dx, root.dy)];
+      const clearOf = (n, kind) => { const r = labelRect(n, kind, n.dx, n.dy); return !taken.some((q) => rectsOverlap(r, q, 4)); };
+      for (const n of nodes.slice().sort((p, q) => p.depth - q.depth)) {
         if (n === root || n.vis < 0.35) continue;
         const side = n.dx >= 0 ? "right" : "left";
-        if (n.kind3 && free(n, n.kind3)) continue;
         const prefs = [side, n.dy >= 0 ? "below" : "above", side === "right" ? "left" : "right", n.dy >= 0 ? "above" : "below",
           "belowRight", "belowLeft", "aboveRight", "aboveLeft"];
-        n.kind3 = prefs.find((k) => free(n, k)) || n.kind3 || side;
+        if (!(n.kind3 && free(n, n.kind3) && clearOf(n, n.kind3)))
+          n.kind3 = prefs.find((k) => free(n, k) && clearOf(n, k)) || prefs.find((k) => clearOf(n, k)) || n.kind3 || side;
+        taken.push(labelRect(n, n.kind3, n.dx, n.dy));
       }
     }
 

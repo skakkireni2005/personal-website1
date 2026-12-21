@@ -38,7 +38,8 @@ Behind it, the whole site is **one explorable graph** (think Obsidian's graph vi
   - **3D** is a closed version of the same graph: extra lines are added between neighbouring
     entries (only ones that cross nothing) until every region is a triangle, the outermost entries
     are joined across the back, and it's drawn on an abstract closed surface (a sphere pulled into
-    one lobe per category, flattened and rippled). Every node connects round; V − E + F = 2
+    one pointed, cone-shaped arm per category, flattened front to back). It is drawn as a solid:
+    flat-shaded grey facets lit from the upper left, a soft drop shadow, back faces hidden, circles on top. Every node connects round; V − E + F = 2
     (currently 22 − 60 + 40). The owner rejected a plain ball, a mesh skin with extra dots, a
     torus mode, and lines that don't wrap around. Drag turns it; selecting turns partway toward
     the entry.
