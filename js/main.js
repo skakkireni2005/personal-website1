@@ -219,161 +219,272 @@
     buildOutline();
   }
 
-  // ------------------------------------------------------------------ 3D: the closed graph
-  // The flat drawing lives in the plane, and the plane is a sphere missing one point. In 3D the
-  // graph is filled in until every region is a triangle (only lines that cross nothing are added)
-  // and wrapped onto a ball: you at the front, the outermost entries in a ring behind, joined
-  // across the back. Every entry then connects to its neighbours all the way round, and the
-  // result is a triangulated sphere: V - E + F = 2.
+  // ------------------------------------------------------------------ 3D: the graph on a Klein bottle
+  // (mockup) A Klein bottle is a square whose left and right edges are glued straight across and
+  // whose top and bottom edges are glued with a flip. The flat drawing is stretched onto that square
+  // and filled in with lines that cross nothing (a line may run off one edge and come back in at the
+  // edge glued to it). Then the square is rolled up into the bottle. The bottle has no inside or
+  // outside, and in 3D it has to pass through itself: lines only look like they cross there.
+  // On the surface itself nothing crosses, and V - E + F = 0.
   let mode3 = false, t3 = 0, model = null;
-  const rot = { yaw: 0, pitch: 0, vy: 0, vp: 0 };
+  // which way the bottle faces is a quaternion, so it can tumble freely about any axis
+  const qmul = (a, b) => [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+    a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
+  const qaxis = (ax, ang) => { const s = Math.sin(ang / 2); return [Math.cos(ang / 2), ax[0] * s, ax[1] * s, ax[2] * s]; };
+  const qnorm = (q) => { const l = Math.hypot(...q) || 1; return q.map((x) => x / l); };
+  const qdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  function qslerp(a, b, t) {
+    let d = qdot(a, b);
+    if (d < 0) { b = b.map((x) => -x); d = -d; }
+    if (d > 0.9995) return qnorm(a.map((x, i) => x + (b[i] - x) * t));
+    const th = Math.acos(d), s = Math.sin(th), wa = Math.sin((1 - t) * th) / s, wb = Math.sin(t * th) / s;
+    return a.map((x, i) => x * wa + b[i] * wb);
+  }
+  const turnBy = (w, dt) => {                       // turn by an angular velocity w (about the screen's axes)
+    const l = Math.hypot(w[0], w[1], w[2]);
+    if (l > 1e-9) rot.q = qnorm(qmul(qaxis([w[0] / l, w[1] / l, w[2] / l], l * dt), rot.q));
+  };
+  const rot = { q: [1, 0, 0, 0], w: [0, 0, 0] };
   let rotAim = null, rotating = false;
   const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-  const arc = (A, B, steps) => Array.from({ length: steps + 1 }, (_, i) => norm3([0, 1, 2].map((j) => A[j] * (1 - i / steps) + B[j] * (i / steps))));
-  function arcsCross(A, B, C, D) {                // do two great-circle arcs cross (not at an end)?
-    const n1 = cross3(A, B), n2 = cross3(C, D), p0 = norm3(cross3(n1, n2));
-    for (const p of [p0, p0.map((x) => -x)]) {
-      const on = (X, Y, n) => dot3(cross3(X, p), n) > 1e-9 && dot3(cross3(p, Y), n) > 1e-9;
-      if (on(A, B, n1) && on(C, D, n2)) return true;
+
+  // The bottle, built in three pieces that join end to end (t runs 0..1 along it, v around it):
+  // 1. the round bulb, from the lip of the mouth down to where it narrows into the neck;
+  // 2. the neck, a thin tube that drops out of the bulb, loops round underneath and comes back in
+  //    through the bulb's side;
+  // 3. the neck again, rising up the middle of the bulb to the mouth.
+  // There it meets the lip turned over, so the end circle joins the start circle mirrored:
+  // K(1, v) = K(0, π - v). That flip is what makes it a Klein bottle and not a torus.
+  const catmull = (pts, n) => {                    // a smooth curve through pts (first and last only steer)
+    const out = [];
+    for (let k = 1; k < pts.length - 2; k++) {
+      const p0 = pts[k - 1], p1 = pts[k], p2 = pts[k + 1], p3 = pts[k + 2];
+      for (let i = 0; i < n; i++) {
+        const t = i / n, t2 = t * t, t3 = t2 * t;
+        out.push([0, 1].map((j) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)));
+      }
     }
-    return false;
+    out.push(pts[pts.length - 2].slice());
+    return out;
+  };
+  const KLEIN = (() => {
+    const RN = 0.2;                                 // the neck's radius
+    // 1. the bulb's outline (radius, height): up out of the mouth, over the lip, round and down
+    const bulb = catmull([[0.24, 1.7], [0.24, 1.95], [0.3, 2.12], [0.45, 2.2], [0.62, 2.12], [0.88, 1.88], [1.1, 1.45],
+      [1.18, 0.95], [1.08, 0.42], [0.8, -0.06], [0.48, -0.45], [0.27, -0.82], [RN, -1.1], [RN, -1.4]], 24);
+    // 2. the neck's centre line: down, round the bottom, up the right, in through the side, up the middle
+    const neck = catmull([[0, -0.8], [0, -1.1], [0.04, -1.6], [0.28, -2.05], [0.72, -2.22], [1.12, -1.95], [1.34, -1.45],
+      [1.36, -0.85], [1.16, -0.38], [0.74, -0.04], [0.3, 0.28], [0.02, 0.62], [0, 0.9], [0, 1.2]], 24);
+    const S = [];
+    const len = (pts) => pts.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0);
+    // each section is a circle: centre (cx, cy), unit direction (nx, ny) in the page plane, radius r
+    bulb.forEach(([r, y]) => S.push({ cx: 0, cy: y, nx: 1, ny: 0, r }));
+    const nb = S.length;
+    neck.forEach((q, i) => {
+      const a = neck[Math.max(0, i - 1)], b = neck[Math.min(neck.length - 1, i + 1)], tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      S.push({ cx: q[0], cy: q[1], nx: -(b[1] - a[1]) / tl, ny: (b[0] - a[0]) / tl, r: RN });
+    });
+    S[nb].nx = 1; S[nb].ny = 0; S[S.length - 1].nx = -1; S[S.length - 1].ny = 0;
+    const yTop = 1.95, y0 = S[S.length - 1].cy;
+    for (let i = 1; i <= 24; i++) { const k = i / 24; S.push({ cx: 0, cy: y0 + (yTop - y0) * k, nx: -1, ny: 0, r: RN + (0.24 - RN) * k }); }
+    // place the sections by distance along the bottle
+    const at = [0];
+    for (let i = 1; i < S.length; i++) {
+      const a = S[i - 1], b = S[i];
+      at.push(at[i - 1] + Math.hypot(b.cx + b.nx * b.r - a.cx - a.nx * a.r, b.cy + b.ny * b.r - a.cy - a.ny * a.r) + Math.hypot(b.cx - a.cx, b.cy - a.cy) * 0.5 + 1e-6);
+    }
+    const total = at[at.length - 1];
+    let wide = 0;
+    S.forEach((q, i) => { if (i < nb && q.r > S[wide].r) wide = i; });
+    return { S, at: at.map((x) => x / total), wide: at[wide] / total };
+  })();
+  function klein(t, v) {
+    const { S, at } = KLEIN;
+    let lo = 0, hi = at.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (at[m] <= t) lo = m; else hi = m; }
+    const a = S[lo], b = S[hi], k = Math.max(0, Math.min(1, (t - at[lo]) / (at[hi] - at[lo] || 1)));
+    const cx = a.cx + (b.cx - a.cx) * k, cy = a.cy + (b.cy - a.cy) * k, r = a.r + (b.r - a.r) * k;
+    let nx = a.nx + (b.nx - a.nx) * k, ny = a.ny + (b.ny - a.ny) * k; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+    const c = Math.cos(v) * r;
+    return [cx + c * nx, cy + c * ny, Math.sin(v) * r];
   }
+  // The square's copies tile the plane. A move g = [n, m] goes n squares up (flipping x when n is
+  // odd) and m across: (x, y) -> (±x + m, y + n).
+  const flipOf = (g) => (g[0] & 1 ? -1 : 1);
+  const lift = (g, p) => [flipOf(g) * p[0] + g[1], p[1] + g[0]];
+  const compose = (h, g) => [h[0] + g[0], flipOf(h) * g[1] + h[1]];
+  const inverse = (g) => [-g[0], -flipOf(g) * g[1]];
+  const sameMove = (a, b) => a[0] === b[0] && a[1] === b[1];
+  const reduce = (p) => { const n = Math.floor(p[1]); let x = n & 1 ? -p[0] : p[0]; x -= Math.floor(x); return [x, p[1] - n]; };
+  const crosses = (a, b) => {                      // two segments cross at a point inside both
+    const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    const e = 1e-12;
+    const d1 = o(b[0], b[1], a[0]), d2 = o(b[0], b[1], a[1]), d3 = o(a[0], a[1], b[0]), d4 = o(a[0], a[1], b[1]);
+    return ((d1 > e && d2 < -e) || (d1 < -e && d2 > e)) && ((d3 > e && d4 < -e) || (d3 < -e && d4 > e));
+  };
+  const nearSeg = (p, a, b) => distPointSeg(p[0], p[1], a[0], a[1], b[0], b[1]);
 
   function build3D() {
-    const P = nodes.map((n) => [n.x, n.y]), N = P.length;
-    const id = new Map(nodes.map((n, i) => [n, i]));
+    const N = nodes.length, id = new Map(nodes.map((n, i) => [n, i]));
     const key = (a, b) => (a < b ? a + "," + b : b + "," + a);
-    const all = edges.map(([p, c]) => [id.get(p), id.get(c)]), has = new Set(all.map(([a, b]) => key(a, b)));
-    const seg = (a, b) => [P[a][0], P[a][1], P[b][0], P[b][1]];
-    // 1. fill in the flat drawing: shortest lines first, only if they cross nothing and touch no circle
-    const pairs = [];
-    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (!has.has(key(i, j))) pairs.push([i, j, Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1])]);
-    pairs.sort((x, y) => x[2] - y[2]);
-    for (const [i, j] of pairs) {
-      const sg = seg(i, j);
+    const ID = [0, 0], MOVES = [];
+    for (let n = -2; n <= 2; n++) for (let m = -2; m <= 2; m++) MOVES.push([n, m]);
+    const E = edges.map(([p, c]) => ({ a: id.get(p), b: id.get(c), g: ID }));
+    // 1. the flat drawing, stretched to fill the square, with the crowded middle opened up a little
+    // (kept only if your own lines still cross nothing)
+    const square = (gam) => {
+      const P = nodes.map((n) => { const r = Math.hypot(n.x, n.y), k = r > 0 ? r ** (gam - 1) : 0; return [n.x * k, n.y * k]; });
+      const xs = P.map((q) => q[0]), ys = P.map((q) => q[1]), PAD = 0.05;
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      return P.map((q) => [PAD + (1 - 2 * PAD) * (q[0] - x0) / (x1 - x0), PAD + (1 - 2 * PAD) * (q[1] - y0) / (y1 - y0)]);
+    };
+    let Q;
+    for (const gam of [0.75, 0.85, 1]) {
+      Q = square(gam);
+      const seg = (e) => [Q[e.a], Q[e.b]];
+      if (!E.some((e, i) => E.some((f, j) => j > i && crosses(seg(e), seg(f))))) break;
+    }
+    const ends = (e, h) => [lift(h, Q[e.a]), lift(compose(h, e.g), Q[e.b])];
+    const pair = new Set(E.map((e) => key(e.a, e.b)));
+    // 2. fill in: shortest lines first, each only if it crosses nothing and passes no circle
+    const cand = [];
+    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) for (const g of MOVES) {
+      if (Math.abs(g[0]) > 1 || Math.abs(g[1]) > 1) continue;
+      const B = lift(g, Q[j]), len = Math.hypot(B[0] - Q[i][0], B[1] - Q[i][1]);
+      if (len < 0.62) cand.push({ a: i, b: j, g, len });
+    }
+    cand.sort((p, q) => p.len - q.len);
+    const CLR = 0.022;
+    for (const c of cand) {
+      if (pair.has(key(c.a, c.b))) continue;
+      const s = ends(c, ID);
       let ok = true;
-      for (let k = 0; k < N && ok; k++) if (k !== i && k !== j && distPointSeg(P[k][0], P[k][1], sg[0], sg[1], sg[2], sg[3]) < st(nodes[k]).r + 4) ok = false;
-      for (const [c, d] of all) { if (!ok) break; if (c !== i && c !== j && d !== i && d !== j && segsCross(sg, seg(c, d))) ok = false; }
-      if (ok) { all.push([i, j]); has.add(key(i, j)); }
+      for (let k = 0; k < N && ok; k++) for (const h of MOVES) {
+        const p = lift(h, Q[k]);
+        if (Math.hypot(p[0] - s[0][0], p[1] - s[0][1]) < 1e-9 || Math.hypot(p[0] - s[1][0], p[1] - s[1][1]) < 1e-9) continue;
+        if (nearSeg(p, s[0], s[1]) < CLR) { ok = false; break; }
+      }
+      for (const e of E) { if (!ok) break; for (const h of MOVES) if (crosses(s, ends(e, h))) { ok = false; break; } }
+      if (ok) { E.push(c); pair.add(key(c.a, c.b)); }
     }
-    // 2. the outermost entries (the convex hull) form a ring; join it across the back, zigzag
-    const order = P.map((_, i) => i).sort((a, b) => P[a][0] - P[b][0] || P[a][1] - P[b][1]);
-    const turn = (o, a, b) => (P[a][0] - P[o][0]) * (P[b][1] - P[o][1]) - (P[a][1] - P[o][1]) * (P[b][0] - P[o][0]);
-    const lo = [], hi = [];
-    for (const i of order) { while (lo.length > 1 && turn(lo[lo.length - 2], lo[lo.length - 1], i) <= 0) lo.pop(); lo.push(i); }
-    for (const i of order.slice().reverse()) { while (hi.length > 1 && turn(hi[hi.length - 2], hi[hi.length - 1], i) <= 0) hi.pop(); hi.push(i); }
-    const hull = lo.slice(0, -1).concat(hi.slice(0, -1)), h = hull.length;
-    const back = [];
-    for (let a = 1, b = h - 1, t = 0; b - a >= 2; t ^= 1) {
-      if (!has.has(key(hull[a], hull[b]))) { back.push([hull[a], hull[b]]); has.add(key(hull[a], hull[b])); }
-      if (t) a++; else b--;
-    }
-    // 3. onto a ball: same direction as in the flat drawing, and the further out a circle is there,
-    // the further round the ball it sits (you at the front, entries just past the side)
-    const PSI = [0, 34, 66, 98].map((d) => (d * Math.PI) / 180);
-    const U = nodes.map((n) => {
-      const psi = PSI[Math.min(n.depth, PSI.length - 1)];
-      return [Math.cos(n.ang) * Math.sin(psi), Math.sin(n.ang) * Math.sin(psi), Math.cos(psi)];
-    });
-    const ext = Math.max(...nodes.map((n) => Math.hypot(n.x, n.y)));
-    // the surface: a sphere pulled out into one pointed arm per category (toward its entries) and
-    // flattened front to back, like a star. Pulling a sphere never tears it, so lines that don't
-    // cross on the sphere don't cross on this either.
-    const FLAT = 0.62;
-    const arms = nodes.filter((n) => n.level === "category").map((c) => {
-      const kids = c.children.map((k) => U[id.get(k)]);
-      const axis = norm3([0, 1, 2].map((j) => kids.reduce((a, u) => a + u[j], 0)));
-      const spread = Math.max(0.12, ...kids.map((u) => Math.acos(Math.max(-1, Math.min(1, dot3(u, axis))))));
-      return { axis, w: spread * 1.15 + 0.36 };
-    });
-    const shape = (u) => {
-      let k = 0.66;                               // cone-shaped arms: straight sides, a sharp point
-      for (const a of arms) { const al = Math.acos(Math.max(-1, Math.min(1, dot3(u, a.axis)))); k += 1.7 * Math.max(0, 1 - al / a.w) ** 1.45; }
-      return k;
-    };
-    const R = ext * 0.42;
-    const surf = (u) => { const k = shape(u) * R; return [u[0] * k, u[1] * k, u[2] * k * FLAT]; };
-    nodes.forEach((n, i) => { n.u3 = U[i]; n.p3 = surf(U[i]); });
-    // keep only added lines that cross nothing on the ball
-    const lines = all.slice(0, edges.length);
-    for (const [a, b] of all.slice(edges.length).concat(back)) {
-      if (lines.some(([c2, d]) => c2 !== a && c2 !== b && d !== a && d !== b && arcsCross(U[a], U[b], U[c2], U[d]))) continue;
-      lines.push([a, b]);
-    }
-    // faces, traced from the order of lines around each circle on the ball
+    // 3. faces, traced in the tiled plane (moving through a flipped copy reverses the turning order)
     const darts = [];
-    lines.forEach(([a, b]) => { darts.push([a, b], [b, a]); });
-    const around = new Map();
-    darts.forEach(([a, b], k) => {
-      const A = U[a], t = U[b].map((x, j) => x - dot3(A, U[b]) * A[j]);
-      const e1 = norm3(cross3(A, Math.abs(A[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0])), e2 = cross3(A, e1);
-      darts[k].ang = Math.atan2(dot3(t, e2), dot3(t, e1));
-      if (!around.has(a)) around.set(a, []);
-      around.get(a).push(k);
+    E.forEach((e) => {
+      const [A, B] = ends(e, ID), gi = inverse(e.g), A2 = lift(gi, Q[e.a]);
+      darts.push({ from: e.a, to: e.b, g: e.g, ang: Math.atan2(B[1] - A[1], B[0] - A[0]) });
+      darts.push({ from: e.b, to: e.a, g: gi, ang: Math.atan2(A2[1] - Q[e.b][1], A2[0] - Q[e.b][0]) });
     });
-    const next = new Array(darts.length);
-    for (const list of around.values()) { list.sort((x, y) => darts[x].ang - darts[y].ang); list.forEach((d, k) => (next[d] = list[(k + 1) % list.length])); }
-    const seen = new Array(darts.length).fill(false), faceDarts = [];
-    for (let s0 = 0; s0 < darts.length; s0++) {
-      if (seen[s0]) continue;
-      const fd = []; let d = s0;
-      do { seen[d] = true; fd.push(d); d = next[d ^ 1]; } while (d !== s0);
-      faceDarts.push(fd);
+    const around = nodes.map(() => []), pos = new Array(darts.length);
+    darts.forEach((d, k) => around[d.from].push(k));
+    around.forEach((list) => { list.sort((x, y) => darts[x].ang - darts[y].ang); list.forEach((d, k) => (pos[d] = k)); });
+    const faces = [], seenKey = new Set();
+    for (let d0 = 0; d0 < darts.length; d0++) for (const h0 of [ID, [1, 0]]) {
+      const poly = [lift(h0, Q[darts[d0].from])], es = [];
+      let d = d0, h = h0, ok = false;
+      for (let step = 0; step < 80; step++) {
+        const D = darts[d], H = compose(h, D.g);
+        es.push(d >> 1);
+        const list = around[D.to], L = list.length, k = pos[d ^ 1];
+        const nd = list[(k - flipOf(H) + L) % L];
+        if (nd === d0 && sameMove(H, h0)) { ok = true; break; }
+        poly.push(lift(H, Q[D.to]));
+        d = nd; h = H;
+      }
+      if (!ok) continue;
+      const fk = es.slice().sort((x, y) => x - y).join(",");
+      if (seenKey.has(fk)) continue;
+      seenKey.add(fk);
+      faces.push(poly);
     }
-    const F = faceDarts.length;
+    const F = faces.length;
 
-    // every line as a few straight pieces along the surface (few, so faces stay flat and sharp)
-    const SEG = 7;
-    const L3 = lines.map(([a, b], e) => ({
-      a: nodes[a], b: nodes[b], tree: e < edges.length,
-      list: arc(U[a], U[b], SEG).map((u) => ({ u, p: surf(u) })), faces: [],
-    }));
-    // faces: the regions between lines, each a flat-shaded patch; which way is "out" is fixed here
-    const newell = (P) => {
-      let x = 0, y = 0, z = 0;
-      for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); }
-      return [x, y, z];
+    // 4. roll the square up into the bottle. Along the bottle, space it out by area, so the thin neck
+    // gets as much room per circle as the wide body.
+    const NU = 240, NV = 48, dens = [], cum = [0];
+    for (let i = 0; i < NU; i++) {
+      const u = (i + 0.5) / NU, du = 1e-4;
+      let a = 0;
+      for (let j = 0; j < NV; j++) {
+        const v = (2 * Math.PI * j) / NV, p = klein(u, v);
+        a += Math.hypot(...cross3(sub3(klein(u + du, v), p), sub3(klein(u, v + du), p)));
+      }
+      dens.push(a); cum.push(cum[i] + a);
+    }
+    const along = (y) => {
+      const t = y * cum[NU];
+      let i = 0; while (i < NU - 1 && cum[i + 1] < t) i++;
+      return 0.65 * (i + (t - cum[i]) / (cum[i + 1] - cum[i] || 1)) / NU + 0.35 * y;   // mostly by area, partly by length, so the neck isn't starved
     };
-    const nodeFaces = nodes.map(() => []);
-    const faces = faceDarts.map((fd, fi) => {
-      const ds = fd.map((d) => ({ e: d >> 1, rev: (d & 1) === 1 }));
-      ds.forEach(({ e }) => { L3[e].faces.push(fi); });
-      fd.forEach((d) => nodeFaces[darts[d][0]].push(fi));
-      const P = [];
-      for (const { e, rev } of ds) { const seq = rev ? L3[e].list.slice().reverse() : L3[e].list; for (let i = 0; i < seq.length - 1; i++) P.push(seq[i].p); }
-      const nrm = newell(P), c = [0, 1, 2].map((j) => P.reduce((acc, q) => acc + q[j], 0) / P.length);
-      return { ds, sign: dot3(nrm, c) >= 0 ? 1 : -1 };
+    // slide the drawing along the bottle (that moves every point the same way, so nothing changes on
+    // the surface) until the name sits in the middle of the wide body, facing you
+    const ui = Math.round(KLEIN.wide * NU), OFF = cum[ui] / cum[NU] - Q[id.get(root)][1];
+    const raw = (p) => { const [x, y] = reduce([p[0], p[1] + OFF]); return klein(along(y), (3 * Math.PI) / 2 - 2 * Math.PI * x); };   // the middle of the square faces you
+    // the classic stance: round bulb and open mouth on top, the neck looping round underneath and
+    // back in through the side. Seen side-on, so the loop shows; centred and sized to the flat drawing.
+    const pts = [];
+    for (let i = 0; i <= 30; i++) for (let j = 0; j < 24; j++) pts.push(raw([j / 24, i / 30]));
+    const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k]))), hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])));
+    const mid = lo.map((v, k) => (v + hi[k]) / 2);
+    const ext = Math.max(...nodes.map((n) => Math.hypot(n.x, n.y)));
+    const S = (ext * 1.85) / Math.max(hi[1] - lo[1], hi[0] - lo[0]);
+    const place = (p) => [(p[0] - mid[0]) * S, (p[1] - mid[1]) * S, (p[2] - mid[2]) * S];   // the page's y points down, so the bulb sits at the bottom
+    const smooth = (p) => place(raw(p));
+    // the skin is cut into flat facets on a grid (even in area, so the thin neck is cut as finely as
+    // the body); circles and lines sit exactly on the facets, so the cut stays crisp
+    const GX = 20, GY = 64, grid = [];
+    for (let i = 0; i <= GX; i++) { grid.push([]); for (let j = 0; j <= GY; j++) grid[i].push(smooth([i / GX, j / GY])); }
+    const surf = (p) => {
+      const [x, y] = reduce(p), i = Math.min(GX - 1, Math.floor(x * GX)), j = Math.min(GY - 1, Math.floor(y * GY));
+      const fx = x * GX - i, fy = y * GY - j, c00 = grid[i][j], c10 = grid[i + 1][j], c01 = grid[i][j + 1], c11 = grid[i + 1][j + 1];
+      return fx + fy < 1
+        ? [0, 1, 2].map((k) => c00[k] + (c10[k] - c00[k]) * fx + (c01[k] - c00[k]) * fy)
+        : [0, 1, 2].map((k) => c11[k] + (c01[k] - c11[k]) * (1 - fx) + (c10[k] - c11[k]) * (1 - fy));
+    };
+    nodes.forEach((n, i) => { n.q2 = Q[i]; n.p3 = surf(Q[i]); });
+
+    const pts0 = [];
+    for (let i = 0; i <= 30; i++) for (let j = 0; j < 24; j++) pts0.push(place(raw([j / 24, i / 30])));
+    const size = Math.max(...pts0.map((p) => Math.hypot(...p)));
+    const len3 = (A, B) => {                        // length on the surface of a straight piece of the square
+      let l = 0, q = surf(A);
+      for (let i = 1; i <= 16; i++) { const r = surf([A[0] + (B[0] - A[0]) * (i / 16), A[1] + (B[1] - A[1]) * (i / 16)]); l += Math.hypot(...sub3(r, q)); q = r; }
+      return l;
+    };
+    // lines as short straight pieces along the surface (more where the surface bends sharply)
+    const L3 = E.map((e, k) => {
+      const [A, B] = ends(e, ID), SEG = Math.max(8, Math.min(48, Math.ceil(len3(A, B) / (size * 0.018))));
+      return { a: nodes[e.a], b: nodes[e.b], tree: k < edges.length,
+        list: Array.from({ length: SEG + 1 }, (_, i) => surf([A[0] + (B[0] - A[0]) * (i / SEG), A[1] + (B[1] - A[1]) * (i / SEG)])) };
     });
-    nodes.forEach((n, i) => (n.faces3 = nodeFaces[i]));
-    const extra = L3.filter((L) => !L.tree);
-    const tip = Math.max(...L3.flatMap((L) => L.list).map((q) => Math.hypot(q.p[0], q.p[1], q.p[2])));
-    model = { tip, flat: FLAT, lines: L3, faces, extra, V: N, E: lines.length, F };
+    const tris = [], mesh = [];
+    for (let i = 0; i < GX; i++) for (let j = 0; j < GY; j++) {
+      const c = (a, b) => grid[a][b];
+      tris.push([c(i, j), c(i + 1, j), c(i, j + 1)], [c(i + 1, j), c(i + 1, j + 1), c(i, j + 1)]);
+      mesh.push([c(i, j), c(i + 1, j)], [c(i, j), c(i, j + 1)]);   // the faint grid that makes it read as a bottle
+    }
+    const tip = size;
+    model = { tip, lines: L3, tris, mesh, extra: L3.filter((L) => !L.tree), V: N, E: E.length, F };
   }
 
   function rot3(v) {
-    const cy = Math.cos(rot.yaw), sy = Math.sin(rot.yaw), cp = Math.cos(rot.pitch), sp = Math.sin(rot.pitch);
-    const x = v[0] * cy + v[2] * sy, z1 = -v[0] * sy + v[2] * cy;
-    return [x, v[1] * cp - z1 * sp, v[1] * sp + z1 * cp];
+    const [w, x, y, z] = rot.q;
+    const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+    return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
   }
   function proj(p) {
     const r = rot3(p), f = model.tip * 2.8, s = f / (f - r[2]);
     return [r[0] * s, r[1] * s, r[2], s];
   }
-  // how much a point on the skin faces you (1) or faces away (0)
-  // (the skin is flattened front to back, so its outward normal tilts toward the viewer more than u does)
-  const normal = (u) => norm3([u[0], u[1], u[2] / model.flat]);
-  const facing = (u) => { const z = rot3(normal(u))[2]; const k = Math.max(0, Math.min(1, (z + 0.25) / 0.45)); return k * k * (3 - 2 * k); };
-  // turn toward a circle, but only partway from the nearer broad face (front or back), so the shape
-  // stays readable instead of going edge-on
+  // turn so a circle comes round to the front
+  // (mostly round the up-down axis, with only a little tilt, so the bottle stays upright)
   function faceAim(n) {
-    const [x, y, z] = normal(n.u3);
-    const face = z >= 0 ? 0 : Math.PI;
-    const full = Math.atan2(-x, z), pitch = Math.atan2(y, Math.hypot(x, z));
-    const yaw = face + 0.45 * wrapPi(full - face);
-    return { yaw: rot.yaw + wrapPi(yaw - rot.yaw), pitch: Math.max(-0.6, Math.min(0.6, 0.45 * pitch)) };
+    const r = rot3(n.p3), yaw = Math.atan2(-r[0], r[2]);
+    const z = -r[0] * Math.sin(yaw) + r[2] * Math.cos(yaw), pitch = Math.max(-0.4, Math.min(0.4, 0.35 * Math.atan2(r[1], z)));
+    return qnorm(qmul(qaxis([1, 0, 0], pitch), qmul(qaxis([0, 1, 0], yaw), rot.q)));
   }
 
   const hintEl = document.querySelector(".hint");
@@ -386,11 +497,11 @@
     document.body.classList.toggle("mode3", on);
     document.querySelectorAll("[data-dim]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.dim === "3d") === on)));
     if (hintEl) hintEl.textContent = on
-      ? `Drag to turn it. Filled in and closed up, your graph wraps a closed surface: ${model.V} vertices − ${model.E} edges + ${model.F} faces = ${model.V - model.E + model.F}.`
+      ? `Drag to turn it. Your graph on a Klein bottle, a closed surface with no inside or outside: ${model.V} vertices − ${model.E} edges + ${model.F} faces = ${model.V - model.E + model.F}. Where the bottle passes through itself, lines only look like they cross.`
       : hint2D;
     rotAim = on ? (selected && !selected.isSkill ? faceAim(selected) : null)
-                : { yaw: Math.round(rot.yaw / (2 * Math.PI)) * 2 * Math.PI, pitch: 0 };
-    if (on && !selected) { rot.yaw = 0; rot.pitch = 0; rotAim = { yaw: -0.38, pitch: 0.28 }; }   // turn a little so it reads as a ball
+                : [1, 0, 0, 0];
+    if (on && !selected) { rot.q = [1, 0, 0, 0]; rotAim = qmul(qaxis([1, 0, 0], -0.36), qaxis([0, 1, 0], -0.35)); }   // a little from above and to the side, like a bottle on a table
     userMoved = false;
     fitView();
   }
@@ -569,6 +680,11 @@
       const [a, b] = [...pointers.values()];
       userMoved = true;
       zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, clampZoom(pinchStart.z * (Math.hypot(a.x - b.x, a.y - b.y) / pinchStart.d)));
+      if (mode3) {                                  // a two-finger twist rolls it
+        const ang = Math.atan2(b.y - a.y, b.x - a.x);
+        if (pinchStart.ang !== undefined) { turnBy([0, 0, -wrapPi(ang - pinchStart.ang)], 1); rotAim = null; }
+        pinchStart.ang = ang;
+      }
       return;
     }
     if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) moved = true;
@@ -580,10 +696,10 @@
     }
     if (!moved || !unlocked) return;
     if (mode3) {
-      const k = 0.007;
-      rot.yaw += (e.clientX - prev.x) * k; rot.pitch -= (e.clientY - prev.y) * k;
-      rot.pitch = Math.max(-1.35, Math.min(1.35, rot.pitch));
-      rot.vy = (e.clientX - prev.x) * k * 60; rot.vp = -(e.clientY - prev.y) * k * 60;
+      // drag turns it about the screen's axes, so it tumbles any way; shift-drag rolls it
+      const k = 0.007, dx = (e.clientX - prev.x) * k, dy = (e.clientY - prev.y) * k;
+      rot.w = e.shiftKey ? [0, 0, dx * 60] : [-dy * 60, dx * 60, 0];
+      turnBy(rot.w, 1 / 60);
       rotAim = null; rotating = true; userMoved = true;
       return;
     }
@@ -818,12 +934,12 @@
     if (model && t3 > 0.001) {
       if (rotAim) {
         const k = reduceMotion ? 1 : 1 - Math.exp(-4 * dt);
-        rot.yaw += (rotAim.yaw - rot.yaw) * k; rot.pitch += (rotAim.pitch - rot.pitch) * k;
-        rot.vy = rot.vp = 0;
+        rot.q = qslerp(rot.q, rotAim, k); rot.w = [0, 0, 0];
+        if (Math.abs(qdot(rot.q, rotAim)) > 0.999999) { rot.q = rotAim; rotAim = null; }
       } else if (!rotating) {
-        rot.yaw += rot.vy * dt; rot.pitch = Math.max(-1.35, Math.min(1.35, rot.pitch + rot.vp * dt));
-        rot.vy *= Math.exp(-dt * 2.5); rot.vp *= Math.exp(-dt * 2.5);
-        if (!reduceMotion && mode3 && !hovered && !selected && !kbdNode) rot.yaw += 0.12 * dt * Math.min(1, t3 * 1.5);   // a slow turn, so it reads as 3D
+        turnBy(rot.w, dt);
+        rot.w = rot.w.map((x) => x * Math.exp(-dt * 2.5));
+        if (!reduceMotion && mode3 && !hovered && !selected && !kbdNode) turnBy([0, 0.12 * Math.min(1, t3 * 1.5), 0], dt);   // a slow turn, so it reads as 3D
       }
     }
 
@@ -855,7 +971,7 @@
       if (model && t3 > 0.001) {
         const [X, Y, Z, s] = proj(n.p3);
         n.dx += (X - n.dx) * t3; n.dy += (Y - n.dy) * t3;
-        n.vis = 1 + (facing(n.u3) - 1) * t3; n.scale = 1 + (s - 1) * 0.5 * t3; n.zd = Z;
+        n.scale = 1 + (s - 1) * 0.5 * t3; n.zd = Z;
       } else { n.vis = 1; n.scale = 1; n.zd = 0; }
     }
 
@@ -908,81 +1024,86 @@
     ctx.beginPath(); ctx.arc(n.dx, n.dy, r, 0, Math.PI * 2); ctx.fill();
   }
 
-  // 3D: a solid, faceted star. Faces are flat-shaded by a light from the upper left; only the side
-  // facing you is drawn, and faces, lines and circles are painted back to front, so the near side
-  // covers the far side the way a real object does.
-  const LIGHT = norm3([-0.72, -0.62, 0.32]);       // low, from the upper left, so facets read clearly
+  // 3D: the bottle as faceted, see-through glass. Facets are lit on both sides (it has no outside),
+  // and facets, lines and circles are painted back to front, so the near wall veils the far one.
+  const LIGHT = norm3([-0.55, -0.7, 0.45]);
   function draw3D(hair, rad, segs3) {
-    const M = model, eps = M.tip * 0.025;
-    // every line's points: on screen (morphing from the flat drawing for your own lines) and in depth
-    const LP = M.lines.map((L) => {
-      const n = L.list.length - 1;
-      return L.list.map((q, i) => {
-        const r = rot3(q.p), [X, Y] = proj(q.p);
-        let x = X, y = Y;
-        if (L.tree) {
-          const t = i / n, lx = L.a.d2x + (L.b.d2x - L.a.d2x) * t, ly = L.a.d2y + (L.b.d2y - L.a.d2y) * t;
-          x = lx + (X - lx) * t3; y = ly + (Y - ly) * t3;
-        }
-        return [x, y, r];
-      });
-    });
-    const items = [], front = [];
-    const fill = Math.min(1, t3 * 1.15) ** 2;
-    for (const f of M.faces) {
-      const pts = [];
-      for (const { e, rev } of f.ds) { const seq = rev ? LP[e].slice().reverse() : LP[e]; for (let i = 0; i < seq.length - 1; i++) pts.push(seq[i]); }
-      let x = 0, y = 0, z = 0, depth = 0;
-      for (let i = 0; i < pts.length; i++) {
-        const a = pts[i][2], b = pts[(i + 1) % pts.length][2];
-        x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]);
-        depth += a[2];
-      }
-      const nn = norm3([x * f.sign, y * f.sign, z * f.sign]);
-      f.nz = nn[2];
-      if (f.nz > 0 && fill > 0.004) {
-        const lam = 0.5 + 0.5 * dot3(nn, LIGHT), g = Math.round(192 + 62 * lam * lam); // soft wrap light: no flat dark sides
-        front.push(pts);
-        items.push({ z: depth / pts.length, draw: () => {
-          ctx.fillStyle = `rgba(${g},${g},${g},${fill})`;
-          ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); ctx.fill();
-        } });
-      }
+    const M = model, f = M.tip * 2.8;
+    const P = (p) => { const r = rot3(p), s = f / (f - r[2]); return [r[0] * s, r[1] * s, r[2], r]; };
+    const eps = M.tip * 0.012;
+    const front = (z) => { const k = Math.max(0, Math.min(1, (z / M.tip + 0.35) / 0.6)); return k * k * (3 - 2 * k); };
+    const items = [], scr = [];
+    const fill = Math.min(1, t3 * 1.1) ** 3;
+    if (fill > 0.004) for (const tri of M.tris) {
+      const a = P(tri[0]), b = P(tri[1]), c = P(tri[2]);
+      scr.push([a, b, c]);
+      const nn = norm3(cross3(sub3(b[3], a[3]), sub3(c[3], a[3])));
+      const lam = Math.abs(dot3(nn, LIGHT)), g = Math.round(112 + 140 * lam * lam);   // hard light: facets read
+      const al = fill * (0.4 + 0.36 * (1 - Math.abs(nn[2])));    // walls seen edge-on look denser, like glass
+      items.push({ z: (a[2] + b[2] + c[2]) / 3, draw: () => {
+        ctx.fillStyle = `rgba(${g},${g},${g},${al})`;
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.closePath(); ctx.fill();
+      } });
     }
-    const seenBy = (list) => { const m = Math.max(...list.map((fi) => M.faces[fi].nz)); const k = Math.max(0, Math.min(1, (m + 0.02) / 0.14)); return k * k * (3 - 2 * k); };
-    // lines: your own darker, the closing ones lighter; hidden where the star turns away
-    M.lines.forEach((L, e) => {
+    if (fill > 0.004) for (const [p0, p1] of M.mesh) {
+      const a = P(p0), b = P(p1);
+      items.push({ z: (a[2] + b[2]) / 2 + eps * 0.5, draw: () => {
+        ctx.strokeStyle = `rgba(0,0,0,${0.07 * fill})`; ctx.lineWidth = 0.7 * hair;
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      } });
+    }
+    M.lines.forEach((L) => {
       if (L.a.appear < 0.5 && !L.tree) return;
       if (L.tree && L.b.appear < 0.01) return;
-      const v = 1 - t3 * (1 - seenBy(L.faces));
-      if (v < 0.01) return;
       const lit = related && related.has(L.a) && related.has(L.b);
-      const base = (L.tree ? (lit ? 0.85 : 0.5) * L.b.appear : (lit ? 0.6 : 0.24) * t3) * Math.min(L.a.focus, L.b.focus) * v;
-      const P = LP[e], n = P.length - 1, upto = L.tree ? n : Math.max(1, Math.round(n * Math.min(1, t3 * 1.2)));
+      const n = L.list.length - 1, upto = L.tree ? n : Math.max(1, Math.round(n * Math.min(1, t3 * 1.2)));
+      const pts = L.list.map((q, i) => {
+        const [X, Y, Z] = P(q);
+        if (!L.tree) return [X, Y, Z];
+        const t = i / n, lx = L.a.d2x + (L.b.d2x - L.a.d2x) * t, ly = L.a.d2y + (L.b.d2y - L.a.d2y) * t;
+        return [lx + (X - lx) * t3, ly + (Y - ly) * t3, Z];
+      });
       for (let i = 1; i <= upto; i++) {
-        const p0 = P[i - 1], p1 = P[i];
-        if (v > 0.5) segs3.push([p0[0], p0[1], p1[0], p1[1]]);
-        items.push({ z: (p0[2][2] + p1[2][2]) / 2 + eps, draw: () => {
-          ctx.strokeStyle = `rgba(0,0,0,${base})`; ctx.lineWidth = (lit ? 1.5 : L.tree ? 1.1 : 0.9) * hair;
+        const p0 = pts[i - 1], p1 = pts[i], z = (p0[2] + p1[2]) / 2, v = 1 - t3 * (1 - (0.55 + 0.45 * front(z)));
+        const base = (L.tree ? (lit ? 0.9 : 0.6) * L.b.appear : (lit ? 0.7 : 0.34) * t3) * Math.min(L.a.focus, L.b.focus) * v;
+        if (v > 0.75) segs3.push([p0[0], p0[1], p1[0], p1[1]]);
+        items.push({ z: z + eps, draw: () => {
+          ctx.strokeStyle = `rgba(0,0,0,${base})`; ctx.lineWidth = (lit ? 1.6 : L.tree ? 1.2 : 0.9) * hair;
           ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
         } });
       }
     });
-    // a soft shadow under the whole star, so it lifts off the page
-    if (front.length && fill > 0.01) {
+    // a circle dims with every wall of glass in front of it
+    const inTri = (x, y, [a, b, c]) => {
+      const s1 = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]), s2 = (c[0] - b[0]) * (y - b[1]) - (c[1] - b[1]) * (x - b[0]), s3 = (a[0] - c[0]) * (y - c[1]) - (a[1] - c[1]) * (x - c[0]);
+      return (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
+    };
+    for (const n of nodes) {
+      let walls = 0;
+      for (const T of scr) if (T[0][2] > n.zd + eps && T[1][2] > n.zd + eps && T[2][2] > n.zd + eps && inTri(n.dx, n.dy, T)) walls++;
+      n.vis = 1 - t3 * (1 - [1, 0.62, 0.36][Math.min(2, walls)]);
+      n.walls = walls;
+      if (walls) items.push({ z: n.zd + eps * 3, draw: () => drawNode(n, rad, hair) });
+    }
+    // a soft shadow under the whole bottle, so it lifts off the page
+    if (fill > 0.01) {
       ctx.save();
-      ctx.shadowColor = `rgba(0,0,0,${0.16 * fill})`;
-      ctx.shadowBlur = 38 * dpr; ctx.shadowOffsetY = 18 * dpr; ctx.shadowOffsetX = 6 * dpr;
+      ctx.shadowColor = `rgba(0,0,0,${0.14 * fill})`;
+      ctx.shadowBlur = 40 * dpr; ctx.shadowOffsetY = 20 * dpr; ctx.shadowOffsetX = 6 * dpr;
       ctx.fillStyle = `rgba(250,250,250,${fill})`;
       ctx.beginPath();
-      for (const pts of front) { pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); }
+      for (const tri of M.tris) {
+        const a = P(tri[0]), b = P(tri[1]), c = P(tri[2]);
+        const cw = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0;   // all one way round, so they add up
+        ctx.moveTo(a[0], a[1]); if (cw) { ctx.lineTo(c[0], c[1]); ctx.lineTo(b[0], b[1]); } else { ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); }
+        ctx.closePath();
+      }
       ctx.fill();
       ctx.restore();
     }
     items.sort((p, q) => p.z - q.z).forEach((it) => it.draw());
-    // circles go on top: shown where one of their faces looks at you, far ones first
-    for (const n of nodes) n.vis = 1 - t3 * (1 - seenBy(n.faces3));
-    nodes.slice().sort((p, q) => p.zd - q.zd).forEach((n) => drawNode(n, rad, hair));
+    // circles with nothing in front of them go on top, whole
+    nodes.filter((n) => !n.walls).sort((p, q) => p.zd - q.zd).forEach((n) => drawNode(n, rad, hair));
   }
 
   function draw(t) {
@@ -1025,7 +1146,7 @@
       const taken = [labelRect(root, "below", root.dx, root.dy)];
       const clearOf = (n, kind) => { const r = labelRect(n, kind, n.dx, n.dy); return !taken.some((q) => rectsOverlap(r, q, 4)); };
       for (const n of nodes.slice().sort((p, q) => p.depth - q.depth)) {
-        if (n === root || n.vis < 0.35) continue;
+        if (n === root || n.vis < 0.55) continue;
         const side = n.dx >= 0 ? "right" : "left";
         const prefs = [side, n.dy >= 0 ? "below" : "above", side === "right" ? "left" : "right", n.dy >= 0 ? "above" : "below",
           "belowRight", "belowLeft", "aboveRight", "aboveLeft"];
@@ -1039,7 +1160,7 @@
     ctx.textBaseline = "middle";
     for (const n of nodes) {
       if (n.appear < 0.05) continue;
-      const la = labelAlpha(n) * Math.max(0, (n.vis - 0.35) / 0.65);
+      const la = labelAlpha(n) * Math.max(0, Math.min(1, (n.vis - 0.45) / 0.45));   // only the near side of the glass
       if (la < 0.02) continue;
       const s = st(n);
       const shift = n === root ? rootR - s.r : 0;    // the center circle is bigger before opening

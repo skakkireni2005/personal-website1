@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Caveat:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=3" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
 </head>
 <body class="landing">
   <canvas id="field" aria-hidden="true"></canvas>
@@ -71,7 +71,7 @@
   <!-- 2D: the flat graph. 3D: the closed graph on an abstract surface. Built by main.js. -->
   <div class="dim seg" role="group" aria-label="View">
     <button type="button" data-dim="2d" aria-pressed="true">2D</button>
-    <button type="button" data-dim="3d" aria-pressed="false">3D</button>
+    <button type="button" data-dim="3d" aria-pressed="false">Klein</button>
   </div>
 
   <aside id="panel" aria-live="polite">
@@ -85,8 +85,8 @@
     <div class="noscript">This site is an interactive map and needs JavaScript.</div>
   </noscript>
 
-  <script src="js/data.js?v=3"></script>
-  <script src="js/field.js?v=3"></script>
+  <script src="js/data.js?v=4"></script>
+  <script src="js/field.js?v=4"></script>
   <script>
     // A link straight to a node (#spacex) or to the graph (#graph) skips the summary page.
     if (location.hash.length > 1) {
@@ -94,7 +94,7 @@
       document.getElementById("landing").hidden = true;
     }
   </script>
-  <script src="js/main.js?v=3"></script>
-  <script src="js/landing.js?v=3"></script>
+  <script src="js/main.js?v=4"></script>
+  <script src="js/landing.js?v=4"></script>
 </body>
 </html>

@@ -33,20 +33,24 @@ Behind it, the whole site is **one explorable graph** (think Obsidian's graph vi
   and deterministic, not a force simulation: each branch owns a wedge, rings are spaced so lines
   stay in their wedge, and `validate()` in main.js checks circles, lines and labels and spreads
   the graph out until everything fits. Don't add cross links between branches; they would cross.
-- **Two graphs, 2D and 3D** (owner's decision; a "2D / 3D" switch at the bottom left of graph mode).
+- **Two graphs, 2D and Klein** (owner's decision; a "2D / Klein" switch at the bottom left of graph mode).
   - **2D** is the radial tree described here: flat, no crossings. This is the default.
-  - **3D** is a closed version of the same graph: extra lines are added between neighbouring
-    entries (only ones that cross nothing) until every region is a triangle, the outermost entries
-    are joined across the back, and it's drawn on an abstract closed surface (a sphere pulled into
-    one pointed, cone-shaped arm per category, flattened front to back). It is drawn as a solid:
-    flat-shaded grey facets lit from the upper left, a soft drop shadow, back faces hidden, circles on top. Every node connects round; V − E + F = 2
-    (currently 22 − 60 + 40). The owner rejected a plain ball, a mesh skin with extra dots, a
-    torus mode, and lines that don't wrap around. Drag turns it; selecting turns partway toward
-    the entry.
+  - **Klein** is the same graph embedded on a Klein bottle (the `data-dim="3d"` mode in code).
+    The entries are placed on the bottle's fundamental square, then extra lines are added
+    (shortest first, only ones that cross nothing on the surface) until every region is a
+    triangle: V − E + F = 0 (currently 22 − 66 + 44). It is drawn like a glass bottle standing
+    on a table: round bulb at the bottom with the root at its widest point, neck arching over
+    the top and back down into the bulb, see-through grey facets, nodes dimmed by how many glass
+    walls are in front of them. Where the bottle passes through itself lines only look like they
+    cross; that's accepted here (owner: crossings only matter in 2D). Drag tumbles it on any axis,
+    shift-drag or a two-finger twist rolls it, it spins slowly on its own, and selecting an entry
+    turns the bottle to it while keeping it upright. It replaced an earlier closed "star" (sphere
+    with one arm per category, V − E + F = 2), commit 4a48d25. The owner rejected a plain ball,
+    a mesh skin with extra dots, and a torus.
   - **Both must stay in step.** Any new node or edge must show up correctly in both views. Both
     are built from `data.js`, so adding content updates both, but after any content or layout
-    change check both: 2D still has no overlaps or crossings, and 3D still closes up with no
-    crossings and V − E + F = 2 (the 3D hint shows the live count).
+    change check both: 2D still has no overlaps or crossings, and Klein still triangulates with
+    V − E + F = 0 (its hint shows the live count).
 - Landscape screens put Professional on the right and Personal on the left; portrait (phones)
   puts Professional on top. Nodes can be tugged and spring back.
 - Clicking a node opens its content in a side panel (bottom sheet on phones); the URL hash
